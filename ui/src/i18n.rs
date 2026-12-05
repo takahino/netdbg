@@ -6,12 +6,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// 訳の表（言語の札、英語の文 → 訳の JSON）。エンジンの `src/i18n.rs` と同じ並び。
-const CATALOGS: &[(&str, &str)] = &[
-    ("ja", include_str!("../../i18n/ja.json")),
-    ("zh-Hans", include_str!("../../i18n/zh-Hans.json")),
-    ("zh-Hant", include_str!("../../i18n/zh-Hant.json")),
-    ("ko", include_str!("../../i18n/ko.json")),
-];
+const CATALOGS: &[(&str, &str)] = &[("ja", include_str!("../../i18n/ja.json")), ("zh-Hans", include_str!("../../i18n/zh-Hans.json")), ("zh-Hant", include_str!("../../i18n/zh-Hant.json")), ("ko", include_str!("../../i18n/ko.json"))];
 
 /// 頁の言語の札に合う表の札。エンジンは表の札そのもの（`zh-Hant` など）を書くので、まず札で、無ければ主言語で引く。
 fn catalog_tag(page: &str) -> Option<&'static str> {

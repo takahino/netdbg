@@ -57,9 +57,7 @@ pub fn ModulesView() -> impl IntoView {
     let store = store();
     // セッションのほかの変化（出力の行など）では描き直さない。
     let modules = Memo::new(move |_| store.session.with(|s| s.modules.clone()));
-    let rows = move || {
-        modules.get().into_iter().map(|m| view! { <tr><td>{m.name}</td><td class="symbols">{m.symbols}</td><td class="path">{m.path}</td></tr> }).collect::<Vec<_>>()
-    };
+    let rows = move || modules.get().into_iter().map(|m| view! { <tr><td>{m.name}</td><td class="symbols">{m.symbols}</td><td class="path">{m.path}</td></tr> }).collect::<Vec<_>>();
     view! {
         <table class="modules">
             <tbody>{rows}</tbody>

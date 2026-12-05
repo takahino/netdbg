@@ -1,0 +1,6 @@
+# Rust の書式は cargo fmt が決める (D-110)。1 行に長く書く今の書き方に近い設定にしてある。
+# 生成したバインディング (src/cordebug.rs など) は、main.rs の mod 宣言の #[rustfmt::skip] で外す (idlgen の出力のまま)。
+edition = "2021"
+max_width = 250
+use_small_heuristics = "Max"
+newline_style = "Unix"

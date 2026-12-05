@@ -55,7 +55,19 @@ impl Session {
                 self.deferred.push(("output", json!({ "category": "console", "output": format!("Ignored hit count condition \"{text}\": use N, ==N, >=N, >N or %N.\n") })));
             }
             let log_message = item.get("logMessage").and_then(Value::as_str).map(str::to_string);
-            fresh.push(Breakpoint { id: self.next_breakpoint_id, line, column, condition: if marker.is_some() { None } else { condition }, hit_condition, marker, log_message, verified_line: None, verified_column: None, verified_end_column: None, bound: Vec::new() });
+            fresh.push(Breakpoint {
+                id: self.next_breakpoint_id,
+                line,
+                column,
+                condition: if marker.is_some() { None } else { condition },
+                hit_condition,
+                marker,
+                log_message,
+                verified_line: None,
+                verified_column: None,
+                verified_end_column: None,
+                bound: Vec::new(),
+            });
             self.next_breakpoint_id += 1;
         }
 

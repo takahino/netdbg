@@ -124,11 +124,7 @@ fn library_directories(dump: &Path, runtime: &str, framework: bool) -> Vec<PathB
 
 /// `ICLRDebugging` を作る。.NET Framework は Windows の mscoree.dll、.NET はエンジンの隣の dbgshim.dll から。
 fn create_clr_debugging(framework: bool) -> Result<ComPtr<ICLRDebugging>, String> {
-    let library = if framework {
-        "mscoree.dll".to_string()
-    } else {
-        std::env::current_exe().map_err(|e| tr!("Cannot tell where this executable is: {error}", error = e))?.with_file_name("dbgshim.dll").display().to_string()
-    };
+    let library = if framework { "mscoree.dll".to_string() } else { std::env::current_exe().map_err(|e| tr!("Cannot tell where this executable is: {error}", error = e)).map(|exe| super::coreclr::dbgshim_beside(&exe).display().to_string())? };
     unsafe {
         let module = LoadLibraryW(wide(&library).as_ptr());
         if module.is_null() {
@@ -227,21 +223,21 @@ unsafe extern "system" fn ReadVirtual(this: *mut c_void, address: CORDB_ADDRESS,
 
 unsafe extern "system" fn GetThreadContext(this: *mut c_void, thread_id: u32, _flags: u32, size: u32, context: *mut u8) -> HRESULT {
     let target = DataTargetObject::inner(this);
-    let Some(thread) = target.dump.threads.iter().find(|t| t.id == thread_id) else { return E_FAIL };
+    let Some(thread) = target.dump.threads.iter().find(|t| t.id == thread_id) else {
+        return E_FAIL;
+    };
     // x86 のプロセスなら x86 の CONTEXT（WOW64 のダンプでは、64bit のレジスターではなく WOW64 の作業領域のもの）。
     let registers = if target.platform == CORDB_PLATFORM_WINDOWS_X86 { target.dump.x86_context(thread) } else { target.dump.context(thread) };
-    let Some(registers) = registers else { return E_FAIL };
+    let Some(registers) = registers else {
+        return E_FAIL;
+    };
     let count = registers.len().min(size as usize);
     std::ptr::copy_nonoverlapping(registers.as_ptr(), context, count);
     S_OK
 }
 
 static DATA_TARGET_VTBL: ICorDebugDataTargetVtbl = ICorDebugDataTargetVtbl {
-    base: IUnknownVtbl {
-        QueryInterface: query_interface::<ICorDebugDataTarget, ICorDebugDataTargetVtbl, DataTarget>,
-        AddRef: add_ref::<ICorDebugDataTargetVtbl, DataTarget>,
-        Release: release::<ICorDebugDataTargetVtbl, DataTarget>,
-    },
+    base: IUnknownVtbl { QueryInterface: query_interface::<ICorDebugDataTarget, ICorDebugDataTargetVtbl, DataTarget>, AddRef: add_ref::<ICorDebugDataTargetVtbl, DataTarget>, Release: release::<ICorDebugDataTargetVtbl, DataTarget> },
     GetPlatform,
     ReadVirtual,
     GetThreadContext,

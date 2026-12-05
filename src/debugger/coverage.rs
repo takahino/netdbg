@@ -127,10 +127,18 @@ pub enum Test {
     False,
     Eq,
     NotEqual,
-    Ge { unsigned: bool },
-    Gt { unsigned: bool },
-    Le { unsigned: bool },
-    Lt { unsigned: bool },
+    Ge {
+        unsigned: bool,
+    },
+    Gt {
+        unsigned: bool,
+    },
+    Le {
+        unsigned: bool,
+    },
+    Lt {
+        unsigned: bool,
+    },
     /// 分岐先（case の番号の順）。
     Switch(Vec<u32>),
 }
@@ -652,8 +660,7 @@ fn is_call(instruction: &Instruction) -> bool {
 
 /// 例外を出さず、流れも変えない命令か（読み取り、定数、`ldstr`、`pop`、ローカル変数への書き込み）。
 fn cannot_throw(instruction: &Instruction) -> bool {
-    instruction.op.flow == Flow::Next
-        && (load_of(instruction).is_some() || matches!(instruction.op.name, "ldstr" | "pop") || var_index(instruction, "stloc").is_some() || var_index(instruction, "starg").is_some())
+    instruction.op.flow == Flow::Next && (load_of(instruction).is_some() || matches!(instruction.op.name, "ldstr" | "pop") || var_index(instruction, "stloc").is_some() || var_index(instruction, "starg").is_some())
 }
 
 /// コンパイラが作った名前（`<Foo>d__3`、`<Foo>b__0_0`、`<Foo>g__Local|0_0`）の、もとのメソッドの名前。
@@ -740,7 +747,11 @@ impl Totals {
 }
 
 fn rate(covered: usize, valid: usize) -> f64 {
-    if valid == 0 { 1.0 } else { covered as f64 / valid as f64 }
+    if valid == 0 {
+        1.0
+    } else {
+        covered as f64 / valid as f64
+    }
 }
 
 /// パスを比べる形（大文字と小文字、区切りの違いを除く）。
@@ -996,14 +1007,8 @@ fn write_package(xml: &mut String, module: &ModuleCoverage, relative: &dyn Fn(&s
         let mut class_totals = Totals::default();
         class_totals.add_lines(class_lines.values());
         package_totals.add_lines(class_lines.values());
-        let _ = writeln!(
-            body,
-            "        <class name=\"{}\" filename=\"{}\" line-rate=\"{}\" branch-rate=\"{}\" complexity=\"0\">",
-            escape(class),
-            escape(&relative(path)),
-            format_rate(class_totals.line_rate()),
-            format_rate(class_totals.branch_rate())
-        );
+        let _ =
+            writeln!(body, "        <class name=\"{}\" filename=\"{}\" line-rate=\"{}\" branch-rate=\"{}\" complexity=\"0\">", escape(class), escape(&relative(path)), format_rate(class_totals.line_rate()), format_rate(class_totals.branch_rate()));
         body.push_str("          <methods>\n");
         let mut sorted: Vec<&&MethodCoverage> = methods.iter().collect();
         sorted.sort_by(|a, b| (&a.name, &a.signature, a.token).cmp(&(&b.name, &b.signature, b.token)));
@@ -1028,13 +1033,7 @@ fn write_package(xml: &mut String, module: &ModuleCoverage, relative: &dyn Fn(&s
         write_lines(&mut body, &class_lines, "          ");
         body.push_str("        </class>\n");
     }
-    let _ = writeln!(
-        xml,
-        "    <package name=\"{}\" line-rate=\"{}\" branch-rate=\"{}\" complexity=\"0\">",
-        escape(&module.assembly),
-        format_rate(package_totals.line_rate()),
-        format_rate(package_totals.branch_rate())
-    );
+    let _ = writeln!(xml, "    <package name=\"{}\" line-rate=\"{}\" branch-rate=\"{}\" complexity=\"0\">", escape(&module.assembly), format_rate(package_totals.line_rate()), format_rate(package_totals.branch_rate()));
     xml.push_str("      <classes>\n");
     xml.push_str(&body);
     xml.push_str("      </classes>\n    </package>\n");
@@ -1091,7 +1090,11 @@ fn line_kind(state: &LineState) -> &'static str {
         return "miss";
     }
     let (covered, valid, _) = state.branches();
-    if valid > covered { "part" } else { "hit" }
+    if valid > covered {
+        "part"
+    } else {
+        "hit"
+    }
 }
 
 fn line_mark(kind: &str, state: Option<&LineState>) -> (&'static str, String) {
@@ -1114,9 +1117,7 @@ fn percent(rate: f64) -> String {
 /// ファイル 1 つのソース。読めなければ、数えた行番号だけ。
 fn write_file(html: &mut String, index: usize, path: &str, lines: &BTreeMap<u32, LineState>) {
     let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
-    let source = std::fs::read(path).ok().map(|bytes| {
-        String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').lines().map(str::to_string).collect::<Vec<_>>()
-    });
+    let source = std::fs::read(path).ok().map(|bytes| String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').lines().map(str::to_string).collect::<Vec<_>>());
     let last = lines.keys().next_back().copied().unwrap_or(0) as usize;
     let count = source.as_ref().map(|s| s.len()).unwrap_or(0).max(last);
     let _ = write!(html, "<section id=\"file-{index}\"><h2>{} <span>{}</span></h2>\n", escape(name), escape(path));
@@ -1129,12 +1130,7 @@ fn write_file(html: &mut String, index: usize, path: &str, lines: &BTreeMap<u32,
         let kind = state.map(line_kind).unwrap_or("plain");
         let (mark, title) = line_mark(kind, state);
         let text = source.as_ref().and_then(|s| s.get(number - 1)).map(String::as_str).unwrap_or("");
-        let _ = write!(
-            html,
-            "<tr class=\"{kind}\" id=\"f{index}-{number}\"><td class=\"n\">{number}</td><td class=\"m\" title=\"{}\">{mark}</td><td class=\"c\"><code>{}</code></td></tr>\n",
-            escape(&title),
-            escape(text)
-        );
+        let _ = write!(html, "<tr class=\"{kind}\" id=\"f{index}-{number}\"><td class=\"n\">{number}</td><td class=\"m\" title=\"{}\">{mark}</td><td class=\"c\"><code>{}</code></td></tr>\n", escape(&title), escape(text));
     }
     html.push_str("</table></section>\n");
 }
@@ -1142,7 +1138,11 @@ fn write_file(html: &mut String, index: usize, path: &str, lines: &BTreeMap<u32,
 fn format_rate(rate: f64) -> String {
     let text = format!("{rate:.4}");
     let trimmed = text.trim_end_matches('0').trim_end_matches('.');
-    if trimmed.is_empty() { "0".into() } else { trimmed.to_string() }
+    if trimmed.is_empty() {
+        "0".into()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 fn escape(text: &str) -> String {

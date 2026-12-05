@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+pub const MODULE: usize = 0x00;
 pub const TYPE_REF: usize = 0x01;
 pub const TYPE_DEF: usize = 0x02;
 pub const FIELD: usize = 0x04;
@@ -52,8 +53,7 @@ use Column::*;
 
 const TYPE_DEF_OR_REF: Column = Coded(&[0x02, 0x01, 0x1B]);
 const HAS_CONSTANT: Column = Coded(&[0x04, 0x08, 0x17]);
-const HAS_CUSTOM_ATTRIBUTE: Column =
-    Coded(&[0x06, 0x04, 0x01, 0x02, 0x08, 0x09, 0x0A, 0x00, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B, 0x20, 0x23, 0x26, 0x27, 0x28, 0x2A, 0x2C, 0x2B]);
+const HAS_CUSTOM_ATTRIBUTE: Column = Coded(&[0x06, 0x04, 0x01, 0x02, 0x08, 0x09, 0x0A, 0x00, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B, 0x20, 0x23, 0x26, 0x27, 0x28, 0x2A, 0x2C, 0x2B]);
 const HAS_FIELD_MARSHAL: Column = Coded(&[0x04, 0x08]);
 const HAS_DECL_SECURITY: Column = Coded(&[0x02, 0x06, 0x20]);
 const MEMBER_REF_PARENT: Column = Coded(&[0x02, 0x01, 0x1A, 0x06, 0x1B]);
@@ -64,67 +64,64 @@ const IMPLEMENTATION: Column = Coded(&[0x26, 0x23, 0x27]);
 const CUSTOM_ATTRIBUTE_TYPE: Column = Coded(&[NONE, NONE, 0x06, 0x0A, NONE]);
 const RESOLUTION_SCOPE: Column = Coded(&[0x00, 0x1A, 0x23, 0x01]);
 const TYPE_OR_METHOD_DEF: Column = Coded(&[0x02, 0x06]);
-const HAS_CUSTOM_DEBUG_INFORMATION: Column = Coded(&[
-    0x06, 0x04, 0x01, 0x02, 0x08, 0x09, 0x0A, 0x00, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B, 0x20, 0x23, 0x26, 0x27, 0x28, 0x2A, 0x2C, 0x2B, 0x30, 0x32, 0x33, 0x34,
-    0x35,
-]);
+const HAS_CUSTOM_DEBUG_INFORMATION: Column = Coded(&[0x06, 0x04, 0x01, 0x02, 0x08, 0x09, 0x0A, 0x00, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B, 0x20, 0x23, 0x26, 0x27, 0x28, 0x2A, 0x2C, 0x2B, 0x30, 0x32, 0x33, 0x34, 0x35]);
 
 /// 表ごとの列の並び。定義の無い番号は空（その表に行があれば読めないのでエラーにする）。
 fn schema(table: usize) -> &'static [Column] {
     match table {
-        0x00 => &[U16, Str, Guid, Guid, Guid],                               // Module
-        0x01 => &[RESOLUTION_SCOPE, Str, Str],                               // TypeRef
-        0x02 => &[U32, Str, Str, TYPE_DEF_OR_REF, Table(0x04), Table(0x06)], // TypeDef
-        0x03 => &[Table(0x04)],                                              // FieldPtr
-        0x04 => &[U16, Str, Blob],                                           // Field
-        0x05 => &[Table(0x06)],                                              // MethodPtr
-        0x06 => &[U32, U16, U16, Str, Blob, Table(0x08)],                    // MethodDef
-        0x07 => &[Table(0x08)],                                              // ParamPtr
-        0x08 => &[U16, U16, Str],                                            // Param
-        0x09 => &[Table(0x02), TYPE_DEF_OR_REF],                             // InterfaceImpl
-        0x0A => &[MEMBER_REF_PARENT, Str, Blob],                             // MemberRef
-        0x0B => &[U16, HAS_CONSTANT, Blob],                                  // Constant
-        0x0C => &[HAS_CUSTOM_ATTRIBUTE, CUSTOM_ATTRIBUTE_TYPE, Blob],        // CustomAttribute
-        0x0D => &[HAS_FIELD_MARSHAL, Blob],                                  // FieldMarshal
-        0x0E => &[U16, HAS_DECL_SECURITY, Blob],                             // DeclSecurity
-        0x0F => &[U16, U32, Table(0x02)],                                    // ClassLayout
-        0x10 => &[U32, Table(0x04)],                                         // FieldLayout
-        0x11 => &[Blob],                                                     // StandAloneSig
-        0x12 => &[Table(0x02), Table(0x14)],                                 // EventMap
-        0x13 => &[Table(0x14)],                                              // EventPtr
-        0x14 => &[U16, Str, TYPE_DEF_OR_REF],                                // Event
-        0x15 => &[Table(0x02), Table(0x17)],                                 // PropertyMap
-        0x16 => &[Table(0x17)],                                              // PropertyPtr
-        0x17 => &[U16, Str, Blob],                                           // Property
-        0x18 => &[U16, Table(0x06), HAS_SEMANTICS],                          // MethodSemantics
-        0x19 => &[Table(0x02), METHOD_DEF_OR_REF, METHOD_DEF_OR_REF],        // MethodImpl
-        0x1A => &[Str],                                                      // ModuleRef
-        0x1B => &[Blob],                                                     // TypeSpec
-        0x1C => &[U16, MEMBER_FORWARDED, Str, Table(0x1A)],                  // ImplMap
-        0x1D => &[U32, Table(0x04)],                                         // FieldRVA
-        0x1E => &[U32, U32],                                                 // EncLog
-        0x1F => &[U32],                                                      // EncMap
-        0x20 => &[U32, U16, U16, U16, U16, U32, Blob, Str, Str],             // Assembly
-        0x21 => &[U32],                                                      // AssemblyProcessor
-        0x22 => &[U32, U32, U32],                                            // AssemblyOS
-        0x23 => &[U16, U16, U16, U16, U32, Blob, Str, Str, Blob],            // AssemblyRef
-        0x24 => &[U32, Table(0x23)],                                         // AssemblyRefProcessor
-        0x25 => &[U32, U32, U32, Table(0x23)],                               // AssemblyRefOS
-        0x26 => &[U32, Str, Blob],                                           // File
-        0x27 => &[U32, U32, Str, Str, IMPLEMENTATION],                       // ExportedType
-        0x28 => &[U32, U32, Str, IMPLEMENTATION],                            // ManifestResource
-        0x29 => &[Table(0x02), Table(0x02)],                                 // NestedClass
-        0x2A => &[U16, U16, TYPE_OR_METHOD_DEF, Str],                        // GenericParam
-        0x2B => &[METHOD_DEF_OR_REF, Blob],                                  // MethodSpec
-        0x2C => &[Table(0x2A), TYPE_DEF_OR_REF],                             // GenericParamConstraint
-        0x30 => &[Blob, Guid, Blob, Guid],                                   // Document
-        0x31 => &[Table(0x30), Blob],                                        // MethodDebugInformation
+        0x00 => &[U16, Str, Guid, Guid, Guid],                                   // Module
+        0x01 => &[RESOLUTION_SCOPE, Str, Str],                                   // TypeRef
+        0x02 => &[U32, Str, Str, TYPE_DEF_OR_REF, Table(0x04), Table(0x06)],     // TypeDef
+        0x03 => &[Table(0x04)],                                                  // FieldPtr
+        0x04 => &[U16, Str, Blob],                                               // Field
+        0x05 => &[Table(0x06)],                                                  // MethodPtr
+        0x06 => &[U32, U16, U16, Str, Blob, Table(0x08)],                        // MethodDef
+        0x07 => &[Table(0x08)],                                                  // ParamPtr
+        0x08 => &[U16, U16, Str],                                                // Param
+        0x09 => &[Table(0x02), TYPE_DEF_OR_REF],                                 // InterfaceImpl
+        0x0A => &[MEMBER_REF_PARENT, Str, Blob],                                 // MemberRef
+        0x0B => &[U16, HAS_CONSTANT, Blob],                                      // Constant
+        0x0C => &[HAS_CUSTOM_ATTRIBUTE, CUSTOM_ATTRIBUTE_TYPE, Blob],            // CustomAttribute
+        0x0D => &[HAS_FIELD_MARSHAL, Blob],                                      // FieldMarshal
+        0x0E => &[U16, HAS_DECL_SECURITY, Blob],                                 // DeclSecurity
+        0x0F => &[U16, U32, Table(0x02)],                                        // ClassLayout
+        0x10 => &[U32, Table(0x04)],                                             // FieldLayout
+        0x11 => &[Blob],                                                         // StandAloneSig
+        0x12 => &[Table(0x02), Table(0x14)],                                     // EventMap
+        0x13 => &[Table(0x14)],                                                  // EventPtr
+        0x14 => &[U16, Str, TYPE_DEF_OR_REF],                                    // Event
+        0x15 => &[Table(0x02), Table(0x17)],                                     // PropertyMap
+        0x16 => &[Table(0x17)],                                                  // PropertyPtr
+        0x17 => &[U16, Str, Blob],                                               // Property
+        0x18 => &[U16, Table(0x06), HAS_SEMANTICS],                              // MethodSemantics
+        0x19 => &[Table(0x02), METHOD_DEF_OR_REF, METHOD_DEF_OR_REF],            // MethodImpl
+        0x1A => &[Str],                                                          // ModuleRef
+        0x1B => &[Blob],                                                         // TypeSpec
+        0x1C => &[U16, MEMBER_FORWARDED, Str, Table(0x1A)],                      // ImplMap
+        0x1D => &[U32, Table(0x04)],                                             // FieldRVA
+        0x1E => &[U32, U32],                                                     // EncLog
+        0x1F => &[U32],                                                          // EncMap
+        0x20 => &[U32, U16, U16, U16, U16, U32, Blob, Str, Str],                 // Assembly
+        0x21 => &[U32],                                                          // AssemblyProcessor
+        0x22 => &[U32, U32, U32],                                                // AssemblyOS
+        0x23 => &[U16, U16, U16, U16, U32, Blob, Str, Str, Blob],                // AssemblyRef
+        0x24 => &[U32, Table(0x23)],                                             // AssemblyRefProcessor
+        0x25 => &[U32, U32, U32, Table(0x23)],                                   // AssemblyRefOS
+        0x26 => &[U32, Str, Blob],                                               // File
+        0x27 => &[U32, U32, Str, Str, IMPLEMENTATION],                           // ExportedType
+        0x28 => &[U32, U32, Str, IMPLEMENTATION],                                // ManifestResource
+        0x29 => &[Table(0x02), Table(0x02)],                                     // NestedClass
+        0x2A => &[U16, U16, TYPE_OR_METHOD_DEF, Str],                            // GenericParam
+        0x2B => &[METHOD_DEF_OR_REF, Blob],                                      // MethodSpec
+        0x2C => &[Table(0x2A), TYPE_DEF_OR_REF],                                 // GenericParamConstraint
+        0x30 => &[Blob, Guid, Blob, Guid],                                       // Document
+        0x31 => &[Table(0x30), Blob],                                            // MethodDebugInformation
         0x32 => &[Table(0x06), Table(0x35), Table(0x33), Table(0x34), U32, U32], // LocalScope
-        0x33 => &[U16, U16, Str],                                            // LocalVariable
-        0x34 => &[Str, Blob],                                                // LocalConstant
-        0x35 => &[Table(0x35), Blob],                                        // ImportScope
-        0x36 => &[Table(0x06), Table(0x06)],                                 // StateMachineMethod
-        0x37 => &[HAS_CUSTOM_DEBUG_INFORMATION, Guid, Blob],                 // CustomDebugInformation
+        0x33 => &[U16, U16, Str],                                                // LocalVariable
+        0x34 => &[Str, Blob],                                                    // LocalConstant
+        0x35 => &[Table(0x35), Blob],                                            // ImportScope
+        0x36 => &[Table(0x06), Table(0x06)],                                     // StateMachineMethod
+        0x37 => &[HAS_CUSTOM_DEBUG_INFORMATION, Guid, Blob],                     // CustomDebugInformation
         _ => &[],
     }
 }
@@ -147,6 +144,56 @@ fn column_width(column: Column, rows: &[u32; TABLE_COUNT], heap_sizes: u8, minim
             wide(largest >= 1 << (16 - tag_bits))
         }
     }
+}
+
+/// Edit and Continue の最小の差分（`#JTD` があり、ヒープの添字も 4 バイト）での、表 `table` の列ごとの幅。差分を書く
+/// 側（`session/enc/delta_writer.rs`）が使う。
+pub(crate) fn delta_column_widths(table: usize) -> Vec<usize> {
+    schema(table).iter().map(|&column| column_width(column, &[0; TABLE_COUNT], 0x07, true)).collect()
+}
+
+/// ヒープの通しの位置。`#Strings`、`#Blob`、`#US` はバイト、`#GUID` は GUID の数。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct HeapStarts {
+    pub strings: u32,
+    pub blobs: u32,
+    pub user_strings: u32,
+    pub guids: u32,
+}
+
+/// 次の差分を書くのに要る、いまのメタデータの状態（`Metadata::delta_base`）。
+#[derive(Clone, Debug)]
+pub(crate) struct DeltaBase {
+    /// 次の差分の世代（最初の差分が 1）。
+    pub generation: u32,
+    pub heaps: HeapStarts,
+    /// 表ごとの行数（足す行の番号は、この次から）。
+    pub rows: [u32; TABLE_COUNT],
+    pub module_name: String,
+    pub mvid: [u8; 16],
+    /// 最後に当てた差分の EncId。次の差分の EncBaseId になる。
+    pub enc_id: Option<[u8; 16]>,
+}
+
+/// ECMA-335 の圧縮した符号なし整数（II.23.2）を書く。
+pub(crate) fn write_compressed(out: &mut Vec<u8>, value: u32) {
+    match value {
+        0..=0x7F => out.push(value as u8),
+        0x80..=0x3FFF => out.extend([0x80 | (value >> 8) as u8, value as u8]),
+        _ => out.extend([0xC0 | (value >> 24) as u8, (value >> 16) as u8, (value >> 8) as u8, value as u8]),
+    }
+}
+
+/// `#US` の 1 項目（II.24.2.4）を書く: 圧縮した長さ、UTF-16LE、終わりの 1 バイト。終わりの 1 バイトの決め方は
+/// System.Reflection.Metadata（Roslyn が使う）と同じで、0x7F 以上か、0x00–0x08、0x0E–0x1F、0x27、0x2D の文字があれば 1。
+pub(crate) fn write_user_string(out: &mut Vec<u8>, text: &str) {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    write_compressed(out, units.len() as u32 * 2 + 1);
+    for unit in &units {
+        out.extend(unit.to_le_bytes());
+    }
+    let special = |unit: u16| unit >= 0x7F || matches!(unit, 0x00..=0x08 | 0x0E..=0x1F | 0x27 | 0x2D);
+    out.push(u8::from(units.iter().any(|&unit| special(unit))));
 }
 
 fn truncated() -> &'static str {
@@ -200,11 +247,12 @@ impl<'a> Reader<'a> {
         if raw & 1 == 0 {
             return Ok(value);
         }
-        Ok(value - match width {
-            1 => 0x40,
-            2 => 0x2000,
-            _ => 0x1000_0000,
-        })
+        Ok(value
+            - match width {
+                1 => 0x40,
+                2 => 0x2000,
+                _ => 0x1000_0000,
+            })
     }
     pub fn at_end(&self) -> bool {
         self.pos >= self.data.len()
@@ -249,6 +297,7 @@ struct Generation {
     delta: Metadata,
     string_start: usize,
     blob_start: usize,
+    user_string_start: usize,
     /// この世代までの、表ごとの行数（この世代で足された行の範囲を知るため）。
     row_counts: [u32; TABLE_COUNT],
 }
@@ -354,20 +403,7 @@ impl Metadata {
         for (count, layout) in row_counts.iter_mut().zip(&layouts) {
             *count = layout.rows;
         }
-        Ok(Metadata {
-            data,
-            strings,
-            blobs,
-            guids,
-            pdb,
-            user_strings,
-            tables: layouts,
-            generations: Vec::new(),
-            row_counts,
-            overrides: HashMap::new(),
-            added_children: HashMap::new(),
-            added_parents: HashMap::new(),
-        })
+        Ok(Metadata { data, strings, blobs, guids, pdb, user_strings, tables: layouts, generations: Vec::new(), row_counts, overrides: HashMap::new(), added_children: HashMap::new(), added_parents: HashMap::new() })
     }
 
     /// Edit and Continue の差分（`EmitDifference` が書いたメタデータか PDB の差分）を重ねる。差分の EncMap に載った
@@ -378,11 +414,8 @@ impl Metadata {
             return Err(tr!("Not an Edit and Continue delta (there is no EncMap)"));
         }
         let generation = self.generations.len();
-        let (mut string_start, mut blob_start) = (self.string_heap_len(), self.blobs.len());
-        if let Some(last) = self.generations.last() {
-            string_start = last.string_start + last.delta.string_heap_len();
-            blob_start = last.blob_start + last.delta.blobs.len();
-        }
+        let starts = self.next_heap_starts();
+        let (string_start, blob_start, user_string_start) = (starts.strings as usize, starts.blobs as usize, starts.user_strings as usize);
         // EncMap はトークンの昇順。表ごとに、差分の表の行は EncMap に載った順に並んでいる。
         let mut tokens = Vec::with_capacity(delta.rows(ENC_MAP) as usize);
         let mut delta_rows = [0u32; TABLE_COUNT];
@@ -430,7 +463,7 @@ impl Metadata {
                 self.added_parents.insert((child_table, rid), parent);
             }
         }
-        self.generations.push(Generation { delta, string_start, blob_start, row_counts });
+        self.generations.push(Generation { delta, string_start, blob_start, user_string_start, row_counts });
         Ok(tokens)
     }
 
@@ -496,10 +529,20 @@ impl Metadata {
     }
 
     /// `ldstr` の文字列（#US。トークンは 0x70 と添字）。中身は「圧縮した長さ、UTF-16LE、終わりの 1 バイト（印）」。
-    /// 読めなければ `None`。Edit and Continue の差分の文字列は読まない（逆コンパイルはファイルの分だけ）。
+    /// 読めなければ `None`。差分の添字は、世代をまたいだ通しの位置（#Strings と同じく、前の世代の長さに続く）。
     pub fn user_string(&self, token: u32) -> Option<String> {
+        let at = (token & 0x00FF_FFFF) as usize;
+        if at >= self.user_strings.len() {
+            if let Some(g) = self.generations.iter().find(|g| (g.user_string_start..g.user_string_start + g.delta.user_strings.len()).contains(&at)) {
+                return g.delta.local_user_string(at - g.user_string_start);
+            }
+        }
+        self.local_user_string(at)
+    }
+
+    fn local_user_string(&self, at: usize) -> Option<String> {
         let heap = &self.data[self.user_strings.clone()];
-        let mut r = Reader { data: heap, pos: (token & 0x00FF_FFFF) as usize };
+        let mut r = Reader { data: heap, pos: at };
         let len = r.unsigned().ok()? as usize;
         let bytes = heap.get(r.pos..r.pos.checked_add(len)?)?;
         // 長さは終わりの印の 1 バイトを含む（空の文字列は長さ 0 か 1）。
@@ -578,6 +621,33 @@ impl Metadata {
     fn local_guid(&self, index: u32) -> Option<[u8; 16]> {
         let at = index.checked_sub(1)? as usize * 16;
         self.data[self.guids.clone()].get(at..at + 16)?.try_into().ok()
+    }
+
+    /// 次の差分のヒープが始まる通しの位置（ファイルと、当てた世代の分の長さ）。#GUID は GUID の数。
+    fn next_heap_starts(&self) -> HeapStarts {
+        let guids = |m: &Metadata| (m.guids.len() / 16) as u32;
+        match self.generations.last() {
+            // 差分の #GUID は前の世代の分を 0 で埋めて持つので、最後の差分の数がそのまま通しの数。
+            Some(last) => HeapStarts {
+                strings: (last.string_start + last.delta.string_heap_len()) as u32,
+                blobs: (last.blob_start + last.delta.blobs.len()) as u32,
+                user_strings: (last.user_string_start + last.delta.user_strings.len()) as u32,
+                guids: guids(&last.delta),
+            },
+            None => HeapStarts { strings: self.string_heap_len() as u32, blobs: self.blobs.len() as u32, user_strings: self.user_strings.len() as u32, guids: guids(self) },
+        }
+    }
+
+    /// 次の差分を書くのに要る、いまの状態（D-113）。
+    pub(crate) fn delta_base(&self) -> DeltaBase {
+        DeltaBase { generation: self.generations.len() as u32 + 1, heaps: self.next_heap_starts(), rows: self.row_counts, module_name: self.string(self.cell(MODULE, 1, 1)).to_string(), mvid: self.mvid().unwrap_or_default(), enc_id: self.enc_id() }
+    }
+
+    /// 最後に当てた差分の EncId（Module の行の 4 列目）。差分を当てていなければ `None`。差分の Module の行は EncMap に
+    /// 載らない（Roslyn と同じ）ので、`cell` ではなく、最後の世代の行を読む。
+    pub fn enc_id(&self) -> Option<[u8; 16]> {
+        let last = self.generations.last()?;
+        self.guid(last.delta.raw_cell(MODULE, 1, 3))
     }
 
     /// PDB の ID（GUID 16 バイトと日時印 4 バイト）。アセンブリ側の記録（CodeView）と突き合わせる。
@@ -709,7 +779,11 @@ impl Metadata {
             let end = self.base_rows(child_table) + 1;
             let start = self.raw_cell(table, row, list_column);
             let next = if row < self.base_rows(table) { self.raw_cell(table, row + 1, list_column) } else { end };
-            if start == 0 { 0..0 } else { start..next.clamp(start, end) }
+            if start == 0 {
+                0..0
+            } else {
+                start..next.clamp(start, end)
+            }
         } else if !added.is_empty() {
             // 差分で足された親（新しい型など）の子は、EncLog でだけ分かる。
             0..0
@@ -722,7 +796,11 @@ impl Metadata {
                 Some(&(g, _)) if Some(g) == generation => self.cell(table, row + 1, list_column),
                 _ => end,
             };
-            if start == 0 { 0..0 } else { start..next.clamp(start, end) }
+            if start == 0 {
+                0..0
+            } else {
+                start..next.clamp(start, end)
+            }
         };
         range.chain(added)
     }
@@ -733,12 +811,9 @@ impl Metadata {
         self.cell(METHOD_DEF, method_row, 2) & STATIC == 0
     }
 
-
     /// 型が宣言している、名前・静的かどうか・引数の数が合うメソッドのトークン（最初の一つ）。
     pub fn find_method(&self, type_row: u32, name: &str, is_static: bool, parameters: u32) -> Option<u32> {
-        self.child_rows(TYPE_DEF, type_row, 5, METHOD_DEF)
-            .find(|&row| self.string(self.cell(METHOD_DEF, row, 3)) == name && self.has_shape(row, is_static, parameters))
-            .map(|row| (METHOD_DEF as u32) << 24 | row)
+        self.child_rows(TYPE_DEF, type_row, 5, METHOD_DEF).find(|&row| self.string(self.cell(METHOD_DEF, row, 3)) == name && self.has_shape(row, is_static, parameters)).map(|row| (METHOD_DEF as u32) << 24 | row)
     }
 
     /// メソッドが、静的かどうかと引数の数の指定に合うか（ジェネリックメソッドは、型引数を決めないと呼べないので合わない扱い）。
@@ -754,10 +829,7 @@ impl Metadata {
 
     /// 型が宣言している、名前・静的かどうか・引数の数が合うメソッドすべて（オーバーロード）。
     pub fn find_methods_shaped(&self, type_row: u32, name: &str, is_static: bool, parameters: u32) -> Vec<u32> {
-        self.child_rows(TYPE_DEF, type_row, 5, METHOD_DEF)
-            .filter(|&row| self.string(self.cell(METHOD_DEF, row, 3)) == name && self.has_shape(row, is_static, parameters))
-            .map(|row| (METHOD_DEF as u32) << 24 | row)
-            .collect()
+        self.child_rows(TYPE_DEF, type_row, 5, METHOD_DEF).filter(|&row| self.string(self.cell(METHOD_DEF, row, 3)) == name && self.has_shape(row, is_static, parameters)).map(|row| (METHOD_DEF as u32) << 24 | row).collect()
     }
 
     /// メソッドの引数の型の大まかな種類。オーバーロードを選ぶのに使う。読めないシグネチャ（関数ポインターなど）は `None`。
@@ -1146,7 +1218,7 @@ impl Metadata {
     }
 
     /// `parent`（HasCustomAttribute の複合添字）に、その名前の属性が付いているか。
-    fn has_attribute(&self, parent: u32, namespace: &str, name: &str) -> bool {
+    pub(crate) fn has_attribute(&self, parent: u32, namespace: &str, name: &str) -> bool {
         const CUSTOM_ATTRIBUTE: usize = 0x0C;
         for row in self.matching_rows(CUSTOM_ATTRIBUTE, 0, parent) {
             if self.attribute_type(row) == Some((namespace, name)) {
@@ -1154,6 +1226,17 @@ impl Metadata {
             }
         }
         false
+    }
+
+    /// `parent` に付いた、その名前の属性の値のバイト列。
+    pub(crate) fn attribute_values(&self, parent: u32, namespace: &str, name: &str) -> Vec<Vec<u8>> {
+        const CUSTOM_ATTRIBUTE: usize = 0x0C;
+        self.matching_rows(CUSTOM_ATTRIBUTE, 0, parent).into_iter().filter(|&row| self.attribute_type(row) == Some((namespace, name))).filter_map(|row| self.blob(self.cell(CUSTOM_ATTRIBUTE, row, 2)).ok().map(<[u8]>::to_vec)).collect()
+    }
+
+    /// メソッドに `CompilerGenerated` の属性が付いているか（自動プロパティのアクセサー。C# 14 の `field` を使うアクセサーには付かない）。
+    pub fn is_compiler_generated_method(&self, method_row: u32) -> bool {
+        self.has_attribute(method_row << 5, "System.Runtime.CompilerServices", "CompilerGeneratedAttribute")
     }
 
     /// `parent` に付いた、その名前の属性の、最初の引数の文字列。
@@ -1201,7 +1284,11 @@ impl Metadata {
                     (self.cell(NESTED_CLASS, row, 1) == grouping && self.string(self.cell(TYPE_DEF, inner, 1)) == marker).then_some(inner)
                 });
                 let Some(marker_row) = marker_row else { continue };
-                let receiver = self.child_rows(TYPE_DEF, marker_row, 5, METHOD_DEF).find(|&row| self.string(self.cell(METHOD_DEF, row, 3)) == "<Extension>$").and_then(|row| self.parameter_types(row, &[], &[])).and_then(|types| types.into_iter().next().flatten());
+                let receiver = self
+                    .child_rows(TYPE_DEF, marker_row, 5, METHOD_DEF)
+                    .find(|&row| self.string(self.cell(METHOD_DEF, row, 3)) == "<Extension>$")
+                    .and_then(|row| self.parameter_types(row, &[], &[]))
+                    .and_then(|types| types.into_iter().next().flatten());
                 if let Some(receiver) = receiver {
                     found.push((container, receiver.display()));
                 }
@@ -1657,7 +1744,11 @@ fn read_generic_use(r: &mut Reader) -> Option<GenericUse> {
                     positions.push(None);
                 }
             }
-            if positions.iter().any(Option::is_some) { GenericUse::Inside(positions) } else { GenericUse::None }
+            if positions.iter().any(Option::is_some) {
+                GenericUse::Inside(positions)
+            } else {
+                GenericUse::None
+            }
         }
         _ => return None,
     })
@@ -1673,7 +1764,11 @@ pub struct TypeShape {
 
 impl TypeShape {
     pub fn display(&self) -> String {
-        if self.arguments.is_empty() { self.name.clone() } else { format!("{}<{}>", self.name, self.arguments.join(", ")) }
+        if self.arguments.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{}<{}>", self.name, self.arguments.join(", "))
+        }
     }
 }
 
@@ -1713,7 +1808,11 @@ fn read_type(r: &mut Reader) -> Option<ParameterKind> {
         // 構造体、クラス: トークン
         0x11 | 0x12 => {
             r.unsigned().ok()?;
-            if element == 0x11 { ParameterKind::ValueType } else { ParameterKind::Reference }
+            if element == 0x11 {
+                ParameterKind::ValueType
+            } else {
+                ParameterKind::Reference
+            }
         }
         // 型引数、メソッドの型引数: 番号
         0x13 | 0x1E => {
@@ -1768,14 +1867,7 @@ pub struct Field<'a> {
 /// GUID を `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx` の形（.NET の "D" 書式）にする。先頭の 3 つの部分はリトルエンディアン。
 pub fn format_guid(guid: &[u8; 16]) -> String {
     let hex = |bytes: &mut dyn Iterator<Item = &u8>| bytes.map(|b| format!("{b:02x}")).collect::<String>();
-    format!(
-        "{}-{}-{}-{}-{}",
-        hex(&mut guid[0..4].iter().rev()),
-        hex(&mut guid[4..6].iter().rev()),
-        hex(&mut guid[6..8].iter().rev()),
-        hex(&mut guid[8..10].iter()),
-        hex(&mut guid[10..16].iter())
-    )
+    format!("{}-{}-{}-{}-{}", hex(&mut guid[0..4].iter().rev()), hex(&mut guid[4..6].iter().rev()), hex(&mut guid[6..8].iter().rev()), hex(&mut guid[8..10].iter()), hex(&mut guid[10..16].iter()))
 }
 
 fn push_generic_params(name: &mut String, params: &[&str]) {
@@ -1986,12 +2078,15 @@ pub(crate) mod tests {
         // MemberRef: Class（TypeRef は 行 << 3 | 1）, Name, Signature。3 つの属性のコンストラクター。
         b.table(0x0A, &[&[1 << 3 | 1, 0, 0], &[2 << 3 | 1, 0, 0], &[3 << 3 | 1, 0, 0]]);
         // CustomAttribute: Parent（MethodDef は 行 << 5、TypeDef は 行 << 5 | 3）, Type（MemberRef は 行 << 3 | 3）, Value
-        b.table(0x0C, &[
-            &[1 << 5, 1 << 3 | 3, 0],     // メソッド 1 に StepThrough
-            &[2 << 5, 3 << 3 | 3, 0],     // メソッド 2 に Obsolete（関係ない属性）
-            &[3 << 5, 2 << 3 | 3, 0],     // メソッド 3 に Hidden
-            &[2 << 5 | 3, 1 << 3 | 3, 0], // 型 Generated（メソッド 4、5）に StepThrough
-        ]);
+        b.table(
+            0x0C,
+            &[
+                &[1 << 5, 1 << 3 | 3, 0],     // メソッド 1 に StepThrough
+                &[2 << 5, 3 << 3 | 3, 0],     // メソッド 2 に Obsolete（関係ない属性）
+                &[3 << 5, 2 << 3 | 3, 0],     // メソッド 3 に Hidden
+                &[2 << 5 | 3, 1 << 3 | 3, 0], // 型 Generated（メソッド 4、5）に StepThrough
+            ],
+        );
         let metadata = Metadata::parse(b.build()).unwrap();
         assert_eq!(metadata.non_user_methods(), [0x0600_0001, 0x0600_0003, 0x0600_0004, 0x0600_0005]);
     }
@@ -2192,8 +2287,7 @@ pub(crate) mod tests {
     #[test]
     fn base_and_interface_names_are_read_from_type_refs() {
         let mut b = Builder::new();
-        let (system, generic, value_type, comparable, list, point, shape) =
-            (b.string("System"), b.string("System.Collections.Generic"), b.string("ValueType"), b.string("IComparable"), b.string("IList`1"), b.string("Point"), b.string("Shape"));
+        let (system, generic, value_type, comparable, list, point, shape) = (b.string("System"), b.string("System.Collections.Generic"), b.string("ValueType"), b.string("IComparable"), b.string("IList`1"), b.string("Point"), b.string("Shape"));
         // TypeSpec の中身: GENERICINST CLASS <TypeRef 3> 1 個の型引数（int）
         let spec = b.blobs.len() as u16;
         b.blobs.extend([5, 0x15, 0x12, 3 << 2 | 1, 1, 0x08]);

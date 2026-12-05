@@ -1,0 +1,37 @@
+// Edit and Continue をエンジンが作る差分で当てるスモーク試験 (Test-EncRust、D-113) の対象。試験がこのファイルを
+// 一時フォルダーに写してビルドし、書き換えて当てる。書き換える本体は、エンジンがコンパイルする最小の部分集合の中に
+// 収める (Console.WriteLine(int) は、はじめから呼んで参照させておく)。
+using System;
+
+static class Program
+{
+    static int calls;
+
+    static int Compute(int x)
+    {
+        calls++;
+        return x + 1; // @compute
+    }
+
+    static int Loop()
+    {
+        int total = 0;
+        int i = 0;
+        while (i < 3)
+        {
+            int r = Compute(10);
+            total = total + r; // @loop
+            Console.WriteLine(total);
+            i++;
+        }
+        return total;
+    }
+
+    static void Main()
+    {
+        Console.WriteLine("start");
+        int a = Loop();
+        Console.WriteLine(a);
+        Console.WriteLine(calls);
+    }
+}

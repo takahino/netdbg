@@ -23,6 +23,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# exe の標準出力（--diff の表などの日本語）は UTF-8。コンソールのコード ページ（Git Bash から起こすと shift_jis）で
+# 読むと文字が化けて、表の行を数え違える。
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 # 表示の言語 (D-084): 確かめる文は日本語で書いてあるので、日本語にそろえる (OS の言語によらない)。英語は、場面ごとに
 # 環境変数を英語にして確かめる (Test-Ui の英語の頁)。
@@ -138,6 +141,7 @@ foreach ($a in $Arch) {
         Test-McpListen $a $exe
         Test-McpGui $a $exe
         Test-Enc $a $exe
+        Test-EncRust $a $exe
         Test-Decompile $a $exe
         Test-Records $a $exe
         Test-BreakpointRules $a $exe

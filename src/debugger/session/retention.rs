@@ -44,7 +44,13 @@ enum Layout {
     NoReferences,
     Object(Vec<Slot>),
     /// 配列: 要素の頭、要素の大きさ、要素の数の位置。要素が参照なら `slots` は空で `references` が真。
-    Array { first: u32, element_size: u32, count_offset: u32, references: bool, slots: Vec<Slot> },
+    Array {
+        first: u32,
+        element_size: u32,
+        count_offset: u32,
+        references: bool,
+        slots: Vec<Slot>,
+    },
 }
 
 /// 親から子への参照のしかた。
@@ -416,10 +422,7 @@ impl Walker<'_> {
             let module = take::<ICorDebugModule>("ICorDebugClass::GetModule", |out| class.GetModule(out)).ok()?;
             value::Modules::metadata(&self.session.modules, &module)
         })();
-        fields
-            .iter()
-            .map(|field| metadata.and_then(|m| m.field_declaration(field.token & 0x00FF_FFFF)).map_or_else(|| format!("0x{:08X}", field.token), |(_, declared)| declared.name.to_string()))
-            .collect()
+        fields.iter().map(|field| metadata.and_then(|m| m.field_declaration(field.token & 0x00FF_FFFF)).map_or_else(|| format!("0x{:08X}", field.token), |(_, declared)| declared.name.to_string())).collect()
     }
 }
 

@@ -1,0 +1,3 @@
+#!/bin/sh
+# 書式を揃えてからコミットする (D-110)。有効にするには: git config core.hooksPath .githooks
+exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/format.ps1 -Staged

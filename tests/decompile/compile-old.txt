@@ -1,0 +1,4 @@
+# 逆コンパイルした C# のビルドし直し（old）。compile.ps1 -UpdatePending が書く。手で足さない（D-124）。
+# stage	repo	assembly	段（project / syntax / declaration / semantic / built）。同じ名前のアセンブリが複数あれば assembly@出力のフォルダー
+# il	repo	assembly	IL が同じメソッドの数（ビルドできたものだけ。減ったら落とす）
+# error	repo	assembly	ファイル	エラーの番号	数

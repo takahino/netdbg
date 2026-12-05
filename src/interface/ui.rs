@@ -6,8 +6,8 @@
 //! 同じ口の `/mcp` で開くので、AI は画面で開いたセッションにそのままつなげる。
 
 mod assets;
-mod files;
-mod processes;
+pub mod files;
+pub mod processes;
 pub mod relaunch;
 mod server;
 pub mod sse;

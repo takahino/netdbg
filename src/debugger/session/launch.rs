@@ -8,8 +8,7 @@ impl Session {
         self.just_my_code = arguments.get("justMyCode").and_then(Value::as_bool).unwrap_or(true);
         self.step_filtering = arguments.get("enableStepFiltering").and_then(Value::as_bool).unwrap_or(true);
         // 変数の欄で、プロパティの getter などを自動では実行しない（副作用のある getter への備え。D-043）。既定は実行する（netcoredbg と同じ）。
-        self.implicit_evaluation_allowed =
-            arguments.get("expressionEvaluationOptions").and_then(|options| options.get("allowImplicitFuncEval")).and_then(Value::as_bool).unwrap_or(true);
+        self.implicit_evaluation_allowed = arguments.get("expressionEvaluationOptions").and_then(|options| options.get("allowImplicitFuncEval")).and_then(Value::as_bool).unwrap_or(true);
         // PDB の無いアプリのモジュールを、エンジンの中で逆コンパイルする（D-060）。`off` 以外は有効（既定は `app`）。
         self.decompile.enabled = arguments.get("decompile").and_then(Value::as_str) != Some("off");
         // 止めずに読む記録（SQL ログ。段階 11）。新しい対象なので、前の記録は捨てる。
@@ -51,11 +50,14 @@ impl Session {
         if let Some(Value::Object(env)) = arguments.get("env") {
             for (name, value) in env {
                 // null は「その変数を消す」。文字列以外は JSON の表記のまま渡す。
-                extra.push((name.clone(), match value {
-                    Value::Null => None,
-                    Value::String(s) => Some(s.clone()),
-                    other => Some(other.to_string()),
-                }));
+                extra.push((
+                    name.clone(),
+                    match value {
+                        Value::Null => None,
+                        Value::String(s) => Some(s.clone()),
+                        other => Some(other.to_string()),
+                    },
+                ));
             }
         }
         if !framework {

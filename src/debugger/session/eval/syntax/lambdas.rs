@@ -49,7 +49,11 @@ impl Parser<'_> {
             // `async` や `static` という名前の変数だったのかもしれない（`async => async + 1`）。修飾なしで読み直す。
             None => {
                 self.chars = saved;
-                if modified { self.lambda_after_modifiers() } else { None }
+                if modified {
+                    self.lambda_after_modifiers()
+                } else {
+                    None
+                }
             }
         }
     }
@@ -533,7 +537,9 @@ impl Parser<'_> {
         }
         let saved = self.chars.clone();
         self.eat_word("const");
-        let ty = if self.eat_word("var") { None } else {
+        let ty = if self.eat_word("var") {
+            None
+        } else {
             match self.type_syntax() {
                 Some(ty) => Some(ty),
                 None => {

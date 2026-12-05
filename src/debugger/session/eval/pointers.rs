@@ -339,7 +339,8 @@ impl Session {
         }
         let Some(pointer) = pointer else { return Ok(None) };
         // ポインターから整数へ: 番地を、その型の幅に切り詰める（unchecked の変換と同じ）。
-        let element = primitive_element(&ty.name).filter(|_| !ty.nullable && !ty.array).filter(|e| IntKind::from_element(*e).is_some()).ok_or_else(|| tr!("A pointer cannot be cast to {type} (only to integer types or pointer types).", type = ty.name))?;
+        let element =
+            primitive_element(&ty.name).filter(|_| !ty.nullable && !ty.array).filter(|e| IntKind::from_element(*e).is_some()).ok_or_else(|| tr!("A pointer cannot be cast to {type} (only to integer types or pointer types).", type = ty.name))?;
         let kind = if std::mem::size_of::<usize>() == 4 { IntKind::U32 } else { IntKind::U64 };
         let bytes = operators::convert(&Operand::Int { value: pointer.address as i128, kind }, element).ok_or_else(|| tr!("Cannot make the address an integer."))?;
         Ok(Some(self.new_number(thread, element, &bytes)?))

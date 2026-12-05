@@ -13,7 +13,9 @@ use super::super::operators::{EnumType, IntKind};
 pub(super) enum Kind {
     Bool,
     Int(IntKind),
-    Float { single: bool },
+    Float {
+        single: bool,
+    },
     Decimal,
     Enum(EnumType),
     /// そのほかの構造体。中身は名前。
@@ -173,7 +175,11 @@ pub(super) fn as_is_allowed(source: &Typed, target: &Typed, target_is_value: boo
         return Ok(());
     }
     let allowed = if target_is_value { source.underlying().kind == target.kind || (source.is_numeric_or_enum() && target.is_numeric_or_enum()) } else { fits };
-    if allowed { Ok(()) } else { Err(tr!("A value of this type cannot be converted to that type with as.")) }
+    if allowed {
+        Ok(())
+    } else {
+        Err(tr!("A value of this type cannot be converted to that type with as."))
+    }
 }
 
 #[cfg(test)]

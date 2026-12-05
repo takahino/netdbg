@@ -342,7 +342,11 @@ impl Place {
 
 fn timer_name(name: &str) -> String {
     let name = name.trim();
-    if name.is_empty() { "timer".to_string() } else { name.to_string() }
+    if name.is_empty() {
+        "timer".to_string()
+    } else {
+        name.to_string()
+    }
 }
 
 fn now_ms() -> u64 {

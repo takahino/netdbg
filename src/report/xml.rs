@@ -51,7 +51,6 @@ impl Element {
         self.children.iter_mut().filter_map(|node| if let Node::Element(e) = node { Some(e) } else { None })
     }
 
-
     /// 子孫の文字をつないだもの（戻した形）。
     pub fn text(&self) -> String {
         let mut out = String::new();
@@ -94,12 +93,7 @@ pub fn unescape(text: &str) -> String {
             "gt" => Some('>'),
             "quot" => Some('"'),
             "apos" => Some('\''),
-            _ => entity
-                .strip_prefix("#x")
-                .or_else(|| entity.strip_prefix("#X"))
-                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
-                .or_else(|| entity.strip_prefix('#').and_then(|n| n.parse().ok()))
-                .and_then(char::from_u32),
+            _ => entity.strip_prefix("#x").or_else(|| entity.strip_prefix("#X")).and_then(|hex| u32::from_str_radix(hex, 16).ok()).or_else(|| entity.strip_prefix('#').and_then(|n| n.parse().ok())).and_then(char::from_u32),
         };
         match decoded {
             Some(c) => {

@@ -61,12 +61,7 @@ pub(in crate::interface::mcp) fn tools(standalone: bool) -> Vec<Value> {
             }),
             &["kind"],
         ),
-        tool(
-            "debug_wait_for_stop",
-            "Wait until the program stops (breakpoint, step, exception, pause) or exits. Returns at once if it is already stopped.",
-            json!({ "waitMs": wait_ms("a stop") }),
-            &[],
-        ),
+        tool("debug_wait_for_stop", "Wait until the program stops (breakpoint, step, exception, pause) or exits. Returns at once if it is already stopped.", json!({ "waitMs": wait_ms("a stop") }), &[]),
     ]);
     tools
 }

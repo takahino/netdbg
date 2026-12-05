@@ -54,10 +54,16 @@ pub(in crate::debugger::session) enum Expr {
     /// `a..b`。どちらの端も省ける。添字の中でだけ使える。
     Range(Option<Box<Expr>>, Option<Box<Expr>>),
     /// 型を省いた `new(引数) { 初期化子 }`。型は、渡す先や代入先から決める。
-    TargetNew { arguments: Vec<Expr>, initializer: Initializer },
+    TargetNew {
+        arguments: Vec<Expr>,
+        initializer: Initializer,
+    },
     /// コレクション式（`[1, 2, ..rest]`、`[with(capacity: 4), 1]`）。型は、渡す先や代入先から決める。
     /// 要素の `true` は、`..` で中身を広げるもの。
-    Collection { arguments: Vec<Expr>, items: Vec<(bool, Expr)> },
+    Collection {
+        arguments: Vec<Expr>,
+        items: Vec<(bool, Expr)>,
+    },
     /// ラムダ式（`x => x + 1`、`(a, b) => a + b`、`(int x) => x`）。
     Lambda(LambdaParameters, Box<Expr>),
     /// 匿名型（`new { A = 1, B = "x" }`）。
@@ -76,13 +82,25 @@ pub(in crate::debugger::session) enum Expr {
     /// `checked(式)`（true）: 中の整数の計算があふれたら、失敗にする。`unchecked(式)`（false）: 定数どうしでも折り返す。
     Checked(bool, Box<Expr>),
     /// `new 型(引数) { 初期化子 }`。
-    New { ty: TypeSyntax, arguments: Vec<Expr>, initializer: Initializer },
+    New {
+        ty: TypeSyntax,
+        arguments: Vec<Expr>,
+        initializer: Initializer,
+    },
     /// 配列の生成。`new int[3]`、`new int[2, 3]`、`new int[] { 1, 2 }`、`new[] { 1, 2 }`（要素の型は中身から決める）。
-    NewArray { element: Option<TypeSyntax>, sizes: Vec<Expr>, items: Option<Vec<Expr>> },
+    NewArray {
+        element: Option<TypeSyntax>,
+        sizes: Vec<Expr>,
+        items: Option<Vec<Expr>>,
+    },
     /// 代入（`a = b`、`a += b`、`a ??= b`）。
     Assign(Box<Expr>, Assignment, Box<Expr>),
     /// `++x`、`x++`、`--x`、`x--`。
-    Increment { target: Box<Expr>, decrement: bool, prefix: bool },
+    Increment {
+        target: Box<Expr>,
+        decrement: bool,
+        prefix: bool,
+    },
     /// `(型)式`
     Cast(TypeSyntax, Box<Expr>),
     /// `式 is パターン`
@@ -101,7 +119,11 @@ pub(in crate::debugger::session) enum Expr {
     Block(Vec<Statement>),
     /// 多次元の配列の、中身を書いた生成（`new int[,] { { 1, 2 }, { 3, 4 } }`、`new[,] { … }`）。`dimensions` は次元ごとの
     /// 大きさ、`items` は行を優先した順の要素。
-    NewMatrix { element: Option<TypeSyntax>, dimensions: Vec<usize>, items: Vec<Expr> },
+    NewMatrix {
+        element: Option<TypeSyntax>,
+        dimensions: Vec<usize>,
+        items: Vec<Expr>,
+    },
     /// 初期化子の中の `名前 = { … }` の右辺（メンバーを作り直さずに、いまの値の中へ足す・代入する）。そこにだけ現れる。
     Nested(Initializer),
     /// 分解の代入（`var (a, b) = 式`、`(int a, string b) = 式`、`(x, _) = 式`）。
@@ -181,7 +203,11 @@ pub(in crate::debugger::session) struct Catch {
 pub(in crate::debugger::session) enum Piece {
     Text(String),
     /// `{式,幅:書式}`
-    Hole { expr: Expr, alignment: Option<String>, format: Option<String> },
+    Hole {
+        expr: Expr,
+        alignment: Option<String>,
+        format: Option<String>,
+    },
 }
 
 /// `new` のあとの `{ … }`。

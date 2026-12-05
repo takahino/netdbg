@@ -28,14 +28,8 @@ fn output_lines(state: &State, arguments: &Value) -> Value {
     let first = state.output_total - state.output.len() as u64;
     let since = arguments.get("sinceCursor").and_then(Value::as_u64);
     let search = arguments.get("search").and_then(Value::as_str).map(str::to_lowercase);
-    let lines: Vec<&String> = state
-        .output
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| since.is_none_or(|since| first + *index as u64 >= since))
-        .map(|(_, line)| line)
-        .filter(|line| search.as_ref().is_none_or(|search| line.to_lowercase().contains(search)))
-        .collect();
+    let lines: Vec<&String> =
+        state.output.iter().enumerate().filter(|(index, _)| since.is_none_or(|since| first + *index as u64 >= since)).map(|(_, line)| line).filter(|line| search.as_ref().is_none_or(|search| line.to_lowercase().contains(search))).collect();
     let truncated = lines.len() > limit || since.is_some_and(|since| since < first);
     let shown: Vec<&String> = lines[lines.len().saturating_sub(limit)..].to_vec();
     json!({ "output": shown.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n"), "cursor": state.output_total, "truncated": truncated })

@@ -122,7 +122,11 @@ pub fn read(path: &Path) -> Result<Vec<Assembly>, String> {
 fn managed_file(path: &Path) -> PathBuf {
     let managed = std::fs::read(path).ok().and_then(|data| crate::debugger::target::inspect(&data)).is_some_and(|e| e.managed);
     let dll = path.with_extension("dll");
-    if !managed && dll.is_file() { dll } else { path.to_path_buf() }
+    if !managed && dll.is_file() {
+        dll
+    } else {
+        path.to_path_buf()
+    }
 }
 
 /// アセンブリのメソッド（利用者のメソッドにまとめたもの）。
@@ -229,16 +233,8 @@ fn compare_methods(assembly: &str, old: &[Method], new: &[Method], out: &mut Vec
     let key = |m: &Method| (m.class.clone(), m.name.clone(), m.signature.clone());
     let old_by_key: BTreeMap<_, &Method> = old.iter().map(|m| (key(m), m)).collect();
     let new_keys: HashSet<_> = new.iter().map(key).collect();
-    let change = |kind, method: &Method, changed_bodies| Change {
-        kind,
-        assembly: assembly.to_string(),
-        class: method.class.clone(),
-        name: method.name.clone(),
-        signature: method.signature.clone(),
-        token: method.token,
-        changed_bodies,
-        executed: None,
-    };
+    let change =
+        |kind, method: &Method, changed_bodies| Change { kind, assembly: assembly.to_string(), class: method.class.clone(), name: method.name.clone(), signature: method.signature.clone(), token: method.token, changed_bodies, executed: None };
     for method in new {
         match old_by_key.get(&key(method)) {
             None => out.push(change(Kind::Added, method, all_bodies(method))),
@@ -444,14 +440,7 @@ mod tests {
 
     fn method(class: &str, name: &str, own: &[&str], generated: &[&[&str]]) -> Method {
         let body = |token: u32, lines: &[&str]| Body { token, signature: "()".into(), lines: lines.iter().map(|l| l.to_string()).collect() };
-        Method {
-            class: class.into(),
-            name: name.into(),
-            signature: "()".into(),
-            token: 1,
-            own: Some(body(1, own)),
-            generated: generated.iter().enumerate().map(|(i, lines)| body(10 + i as u32, lines)).collect(),
-        }
+        Method { class: class.into(), name: name.into(), signature: "()".into(), token: 1, own: Some(body(1, own)), generated: generated.iter().enumerate().map(|(i, lines)| body(10 + i as u32, lines)).collect() }
     }
 
     fn assembly(methods: Vec<Method>) -> Assembly {

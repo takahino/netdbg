@@ -475,7 +475,6 @@ pub fn parse(data: &[u8]) -> Result<(Pdb, [u8; 16]), String> {
     Ok((pdb, guid))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,10 +507,13 @@ mod tests {
             superblock.extend(value.to_le_bytes());
         }
         blocks[0] = superblock;
-        blocks.into_iter().flat_map(|mut b| {
-            b.resize(BLOCK, 0);
-            b
-        }).collect()
+        blocks
+            .into_iter()
+            .flat_map(|mut b| {
+                b.resize(BLOCK, 0);
+                b
+            })
+            .collect()
     }
 
     fn symbol(kind: u16, data: &[u8]) -> Vec<u8> {

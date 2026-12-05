@@ -57,11 +57,8 @@ pub fn start(store: Store, what: Value) {
 }
 
 async fn start_session(store: Store, what: &Value) -> Result<(), String> {
-    api::dap(
-        "initialize",
-        json!({ "clientID": "netdbg-ui", "clientName": "netdbg", "adapterID": "netdbg", "linesStartAt1": true, "columnsStartAt1": true, "pathFormat": "path", "supportsInvalidatedEvent": true, "locale": crate::i18n::tag() }),
-    )
-    .await?;
+    api::dap("initialize", json!({ "clientID": "netdbg-ui", "clientName": "netdbg", "adapterID": "netdbg", "linesStartAt1": true, "columnsStartAt1": true, "pathFormat": "path", "supportsInvalidatedEvent": true, "locale": crate::i18n::tag() }))
+        .await?;
     // 記録は、対象のアセンブリが読み込まれる前に始める（SQL のプロバイダーは、読み込みのときにしか読める形にできない）。
     let (sql_log, exception_log) = (store.sql_log.get_untracked(), store.exception_log.get_untracked());
     // カバレッジも、モジュールが読み込まれる前に始める（入口にブレークポイントを置くのは読み込みのとき）。

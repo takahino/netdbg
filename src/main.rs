@@ -7,6 +7,8 @@
 mod i18n;
 mod base64;
 mod com;
+// idlgen が生成したまま (rustfmt.toml)。
+#[rustfmt::skip]
 mod cordebug;
 #[cfg(test)]
 mod cordebug_layout_test;
@@ -18,19 +20,26 @@ mod gui;
 mod inflate;
 mod interface;
 mod log;
+// idlgen が生成したまま (rustfmt.toml)。
+#[rustfmt::skip]
 mod metahost;
+// idlgen が生成したまま (rustfmt.toml)。
+#[rustfmt::skip]
 mod oleacc;
 mod report;
+mod sha;
 mod stdio;
+// idlgen が生成したまま (rustfmt.toml)。
+#[rustfmt::skip]
 mod uiautomation;
 mod win32;
 
 use debugger::engine::Flow;
+use events::Input;
 use interface::dap::DapClient;
 use interface::hub::Hub;
 use interface::mcp::{Mode, Server};
 use interface::ui::sse::{Broadcaster, SseSink};
-use events::Input;
 use serde_json::json;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
@@ -40,7 +49,7 @@ use std::time::{Duration, Instant};
 
 /// 使い方の文（いまの言語）。
 fn usage() -> String {
-    tr!("netdbg [--interpreter=vscode | --mcp | --mcp-listen | --mcp-connect[=<PID>]] [--log=<file>]\nnetdbg [--log=<file>] --ui [--no-open] [--attach <PID> | <program> [<arguments>...]]\n\n  --interpreter=vscode  Speak DAP over standard input and output (the default; accepted for compatibility with netcoredbg)\n  --mcp                 Speak MCP over standard input and output (an AI client starts the engine directly and uses it)\n  --mcp-listen          Speak DAP, and also open MCP on 127.0.0.1 (AI works with the VS Code session too)\n  --mcp-connect[=<PID>] Bridge to an engine started with --mcp-listen (passes MCP on standard input and output to HTTP)\n  --ui                  Open the debugger's own screen in the browser (debug without VS Code; MCP is opened on the same port).\n                        With <program>, it is launched once the screen opens. --attach <PID> attaches to that process.\n                        --no-open does not open the browser (the URL is on standard output and in ui of the MCP endpoint file)\n  --log=<file>          Write the DAP traffic and internal events to a file\n  --decompile <dll> <dir>  Decompile an assembly without a PDB into a folder (for tests; no debugging)\n  --diff <old> <new> [--coverage <xml>]\n                        Print the methods that changed between the two exes (dlls, folders) as Markdown. With a Cobertura XML,\n                        also print the methods that changed but were not run (the retest scope) (no debugging)\n  --version             Print the version and bitness, then exit")
+    tr!("netdbg [--interpreter=vscode | --mcp | --mcp-listen | --mcp-connect[=<PID>]] [--log=<file>]\nnetdbg [--log=<file>] --ui [--no-open] [--attach <PID> | <program> [<arguments>...]]\n\nWith no arguments on a console, netdbg asks what to start. DAP clients pass --interpreter=vscode.\n\n  --interpreter=vscode  Speak DAP over standard input and output (the default; accepted for compatibility with netcoredbg)\n  --mcp                 Speak MCP over standard input and output (an AI client starts the engine directly and uses it)\n  --mcp-listen          Speak DAP, and also open MCP on 127.0.0.1 (AI works with the VS Code session too)\n  --mcp-connect[=<PID>] Bridge to an engine started with --mcp-listen (passes MCP on standard input and output to HTTP)\n  --ui                  Open the debugger's own screen in the browser (debug without VS Code; MCP is opened on the same port).\n                        With <program>, it is launched once the screen opens. --attach <PID> attaches to that process.\n                        --no-open does not open the browser (the URL is on standard output and in ui of the MCP endpoint file)\n  --log=<file>          Write the DAP traffic and internal events to a file\n  --decompile <dll> <dir>  Decompile an assembly without a PDB into a folder (for tests; no debugging)\n  --diff <old> <new> [--coverage <xml>]\n                        Print the methods that changed between the two exes (dlls, folders) as Markdown. With a Cobertura XML,\n                        also print the methods that changed but were not run (the retest scope) (no debugging)\n  --version             Print the version and bitness, then exit")
 }
 
 /// `disconnect` などで対象を止めたあと、終了の通知を待つ時間。
@@ -52,6 +61,8 @@ struct UiStart {
     startup: serde_json::Value,
     /// 既定のブラウザで開く（`--no-open` で開かない。試験用）。
     open: bool,
+    /// メニューから隣のエンジンへ渡す引数。`None` のときは、このプロセスが受け取った引数をそのまま渡す。
+    sibling_args: Option<Vec<String>>,
 }
 
 impl UiStart {
@@ -69,10 +80,10 @@ impl UiStart {
                     if rest.len() > 2 {
                         return Err(tr!("Write nothing after --attach <PID>."));
                     }
-                    return Ok(UiStart { startup: json!({ "attach": pid }), open });
+                    return Ok(UiStart { startup: json!({ "attach": pid }), open, sibling_args: None });
                 }
-                Some(program) => return Ok(UiStart { startup: json!({ "program": program, "args": rest[1..] }), open }),
-                None => return Ok(UiStart { startup: serde_json::Value::Null, open }),
+                Some(program) => return Ok(UiStart { startup: json!({ "program": program, "args": rest[1..] }), open, sibling_args: None }),
+                None => return Ok(UiStart { startup: serde_json::Value::Null, open, sibling_args: None }),
             }
         }
     }
@@ -95,8 +106,24 @@ impl UiStart {
                 return None;
             }
         };
-        log!("the target is {}; handing over to {}", bits.name(), engine.display());
-        match std::process::Command::new(&engine).args(std::env::args_os().skip(1)).status() {
+        let handed = self.sibling_args.clone();
+        if let Some(args) = &handed {
+            // メニューから渡すときは、別画面を戻したコンソールに、誰が何を開くかを残す。3 行目の URL は隣が書く。
+            println!("{}", tr!("Handing this {bits}-bit engine over to {engine}", bits = usize::BITS, engine = engine.display()));
+            println!("{}", quoted_command(&engine, args));
+        } else {
+            log!("the target is {}; handing over to {}", bits.name(), engine.display());
+        }
+        let mut command = std::process::Command::new(&engine);
+        match &handed {
+            Some(args) => {
+                command.args(args);
+            }
+            None => {
+                command.args(std::env::args_os().skip(1));
+            }
+        }
+        match command.status() {
             Ok(status) => Some(ExitCode::from(status.code().unwrap_or(1) as u8)),
             Err(e) => {
                 eprintln!("{}", tr!("Cannot start {program}: {error}", program = engine.display(), error = e));
@@ -106,11 +133,45 @@ impl UiStart {
     }
 }
 
+/// メニューで選んだものを、今の `--ui` と同じ起動にする。
+fn menu_start(chosen: interface::cli::Chosen) -> UiStart {
+    match chosen {
+        interface::cli::Chosen::Launch { program, args } => {
+            let mut handed = vec!["--ui".to_string(), program.clone()];
+            handed.extend(args.iter().cloned());
+            UiStart { startup: json!({ "program": program, "args": args }), open: true, sibling_args: Some(handed) }
+        }
+        interface::cli::Chosen::Attach(pid) => UiStart { startup: json!({ "attach": pid }), open: true, sibling_args: Some(vec!["--ui".to_string(), "--attach".to_string(), pid.to_string()]) },
+        interface::cli::Chosen::Screen => UiStart { startup: serde_json::Value::Null, open: true, sibling_args: Some(vec!["--ui".to_string()]) },
+    }
+}
+
+fn quoted_command(engine: &Path, args: &[String]) -> String {
+    std::iter::once(win32::quote_argument(&engine.display().to_string())).chain(args.iter().map(|arg| win32::quote_argument(arg))).collect::<Vec<_>>().join(" ")
+}
+
 fn main() -> ExitCode {
     let mut mode = Mode::Off;
     let mut ui: Option<UiStart> = None;
     // 試験と調べもののための口: PDB の無いアセンブリを逆コンパイルして、フォルダーに書く（デバッグはしない）。
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // 試験と調べもののための口: アセンブリを、ビルドできる C# のプロジェクトに書き戻す（D-112）。
+    if args.first().map(String::as_str) == Some("--decompile-project") {
+        let [_, assembly, output] = args.as_slice() else {
+            eprintln!("{}", tr!("Usage: netdbg --decompile-project <assembly> <output folder>"));
+            return ExitCode::from(2);
+        };
+        return match debugger::decompile::project::to_project(Path::new(assembly), Path::new(output)) {
+            Ok(summary) => {
+                println!("{summary}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("netdbg --decompile-project: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.first().map(String::as_str) == Some("--decompile") {
         let [_, assembly, output] = args.as_slice() else {
             eprintln!("{}", tr!("Usage: netdbg --decompile <assembly> <output folder>"));
@@ -179,6 +240,12 @@ fn main() -> ExitCode {
         } else {
             eprintln!("{}\n\n{}", tr!("Unknown argument: {arg}", arg = arg), usage());
             return ExitCode::from(2);
+        }
+    }
+    if args.is_empty() && interface::cli::on_console() {
+        match interface::cli::choose() {
+            None => return ExitCode::SUCCESS,
+            Some(chosen) => ui = Some(menu_start(chosen)),
         }
     }
     log!("netdbg {} ({} bit) started", env!("CARGO_PKG_VERSION"), usize::BITS);
@@ -331,4 +398,25 @@ fn run<W: io::Write>(mut hub: Hub<W>) -> io::Result<()> {
     }
     log!("session ended");
     Ok(())
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_hands_the_sibling_the_arguments_it_built() {
+        let attach = menu_start(interface::cli::Chosen::Attach(9021));
+        assert_eq!(attach.startup["attach"], 9021);
+        assert_eq!(attach.sibling_args.unwrap(), vec!["--ui".to_string(), "--attach".to_string(), "9021".to_string()]);
+        let screen = menu_start(interface::cli::Chosen::Screen);
+        assert!(screen.startup.is_null());
+        assert_eq!(screen.sibling_args.unwrap(), vec!["--ui".to_string()]);
+        let launch = menu_start(interface::cli::Chosen::Launch { program: r"C:\App.exe".into(), args: vec!["--verbose".into()] });
+        assert_eq!(launch.startup["program"], r"C:\App.exe");
+        assert_eq!(launch.sibling_args.unwrap(), vec!["--ui".to_string(), r"C:\App.exe".to_string(), "--verbose".to_string()]);
+        let parsed = UiStart::parse(&["--no-open".into(), "App.exe".into()]).unwrap();
+        assert!(parsed.sibling_args.is_none());
+        assert!(!parsed.open);
+    }
 }

@@ -87,11 +87,7 @@ impl Session {
         let ty = self.member(thread, &source, "Type")?;
         let is_value = self.member(thread, &ty, "IsValueType")?;
         // 構造体は、変数に入れれば写しになる。レコードは `<Clone>$` で写しを作る。
-        let copy = if self.operand(&is_value) == Operand::Bool(true) {
-            source
-        } else {
-            self.parameterless_call_node(thread, depth, source, "<Clone>$").map_err(|_| tr!("with can be used only on records and structs."))?
-        };
+        let copy = if self.operand(&is_value) == Operand::Bool(true) { source } else { self.parameterless_call_node(thread, depth, source, "<Clone>$").map_err(|_| tr!("with can be used only on records and structs."))? };
         let (assign, variable) = self.stored(thread, depth, copy, None)?;
         let mut steps = vec![assign];
         for (name, value) in members {

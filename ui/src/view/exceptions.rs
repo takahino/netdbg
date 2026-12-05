@@ -62,15 +62,20 @@ pub fn ExceptionsDialog() -> impl IntoView {
         }
     };
     let custom = move || {
-        store.exception_settings.with(|s| s.custom.clone()).into_iter().map(|name| {
-            let remove = name.clone();
-            view! {
-                <div class="exception-custom">
-                    {type_checkbox(store, name.clone(), name)}
-                    <button class="link" on:click=move |_| { let r = remove.clone(); change(store, |s| s.remove_custom(&r)) }>{text::exceptions_remove()}</button>
-                </div>
-            }
-        }).collect::<Vec<_>>()
+        store
+            .exception_settings
+            .with(|s| s.custom.clone())
+            .into_iter()
+            .map(|name| {
+                let remove = name.clone();
+                view! {
+                    <div class="exception-custom">
+                        {type_checkbox(store, name.clone(), name)}
+                        <button class="link" on:click=move |_| { let r = remove.clone(); change(store, |s| s.remove_custom(&r)) }>{text::exceptions_remove()}</button>
+                    </div>
+                }
+            })
+            .collect::<Vec<_>>()
     };
     view! {
         <Show when=move || store.exception_dialog.get()>

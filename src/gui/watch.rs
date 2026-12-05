@@ -10,8 +10,8 @@
 //! - 読むのは別のスレッド（GUI のスレッド。`super::spawn`）。窓が答えないとき（止まっている、忙しい）は読まずに待つ。
 
 use super::ffi::*;
-use crate::win32::HANDLE;
 use crate::report::tree::{self, Control};
+use crate::win32::HANDLE;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
@@ -32,7 +32,13 @@ fn pause_before_read(reads: u32, have_tree: bool, retry: bool) -> Option<Duratio
     if reads == 0 {
         return None;
     }
-    Some(if !have_tree { STARTUP } else if retry { RETRY } else { POLL })
+    Some(if !have_tree {
+        STARTUP
+    } else if retry {
+        RETRY
+    } else {
+        POLL
+    })
 }
 /// 止まっている間は、中身（文字、チェック、選んだ項目）を読めないコントロールの種類。
 const UNREADABLE_WHILE_STOPPED: &[&str] = &["TextBox", "RichTextBox", "ComboBox", "ListBox", "CheckBox", "RadioButton"];
@@ -201,15 +207,7 @@ fn read_tree(process_id: u32) -> Read {
     }
     for e in snapshot.elements.iter().filter(|e| e.depth > 0) {
         read.index.insert(e.id, read.controls.len());
-        read.controls.push(Control {
-            window: titles.get(&e.window).cloned().unwrap_or_default(),
-            name: e.name.clone(),
-            kind: e.kind.to_string(),
-            text: e.text.clone(),
-            checked: e.checked,
-            enabled: e.enabled,
-            visible: e.visible,
-        });
+        read.controls.push(Control { window: titles.get(&e.window).cloned().unwrap_or_default(), name: e.name.clone(), kind: e.kind.to_string(), text: e.text.clone(), checked: e.checked, enabled: e.enabled, visible: e.visible });
     }
     read
 }
@@ -280,15 +278,7 @@ impl State {
             let kind = e.kind.to_string();
             let text = if UNREADABLE_WHILE_STOPPED.contains(&kind.as_str()) { None } else { Some(super::text_without_messages(e.id)) };
             read.index.insert(e.id, read.controls.len());
-            read.controls.push(Control {
-                window: titles.get(&e.window).cloned().unwrap_or_default(),
-                name: None,
-                kind,
-                text,
-                checked: None,
-                enabled: e.enabled,
-                visible: e.visible,
-            });
+            read.controls.push(Control { window: titles.get(&e.window).cloned().unwrap_or_default(), name: None, kind, text, checked: None, enabled: e.enabled, visible: e.visible });
         }
         if read.controls.is_empty() {
             return;

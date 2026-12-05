@@ -168,7 +168,11 @@ impl Session {
                 }
             }
         }
-        if is_tuple { Ok(whole.clone()) } else { self.tuple_of(thread, depth, parts) }
+        if is_tuple {
+            Ok(whole.clone())
+        } else {
+            self.tuple_of(thread, depth, parts)
+        }
     }
 
     /// `++` / `--` を評価する。結果は、前置なら変えたあとの値、後置なら変える前の値。
@@ -247,9 +251,7 @@ impl Session {
             }
             Expr::Member(owner, name) => match self.evaluate_node(thread, depth, owner)? {
                 // ポインターの指す先を読んで作った写しに書いても、対象には届かない。
-                Current::Value(owner) if self.is_pointer_copy(&owner) => {
-                    Err(tr!("A struct member at this position cannot be written (what a pointer variable itself points at can be written with p->X = 1)."))
-                }
+                Current::Value(owner) if self.is_pointer_copy(&owner) => Err(tr!("A struct member at this position cannot be written (what a pointer variable itself points at can be written with p->X = 1).")),
                 Current::Value(owner) | Current::Nullable(owner) => Ok(match unsafe { value::field(&owner, &self.modules, name) } {
                     Some(storage) => Place::Storage(storage),
                     None => Place::Property { target: owner, name: name.clone() },

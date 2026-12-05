@@ -38,7 +38,11 @@ impl Session {
     }
     /// 式の評価の中の代入（場所へ直接書く）を断るか。断るなら、その理由。関数の評価と同じく、利用者が頼んだ評価の中だけ。
     pub(super) fn refuse_write_while_observing(&self) -> Result<(), String> {
-        if self.evaluation_refused() { Err(refusal()) } else { Ok(()) }
+        if self.evaluation_refused() {
+            Err(refusal())
+        } else {
+            Ok(())
+        }
     }
 }
 

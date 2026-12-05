@@ -250,12 +250,7 @@ impl Session {
     pub(super) fn replace_probes(&mut self, feature: Feature, names: Vec<String>) {
         let (old, kept): (Vec<Probe>, Vec<Probe>) = std::mem::take(&mut self.probes.probes).into_iter().partition(|p| p.feature == feature);
         self.probes.probes = kept;
-        let mut fresh: Vec<Probe> = names
-            .into_iter()
-            .map(|name| name.split('(').next().unwrap_or("").trim().to_string())
-            .filter(|n| !n.is_empty())
-            .map(|name| Probe { feature, name, bound: Vec::new(), traced: Traced::default() })
-            .collect();
+        let mut fresh: Vec<Probe> = names.into_iter().map(|name| name.split('(').next().unwrap_or("").trim().to_string()).filter(|n| !n.is_empty()).map(|name| Probe { feature, name, bound: Vec::new(), traced: Traced::default() }).collect();
         let modules = &self.modules;
         self.while_synchronized(|| {
             for bound in old.iter().flat_map(|p| &p.bound) {
@@ -557,11 +552,7 @@ pub(super) fn is_method(frame: &str, method: &str) -> bool {
 /// 外の最初のもの（シンボルの無い自作のデータアクセスの部品）。拡張の `callerOf` と同じ。
 fn caller_of(frames: &[Value]) -> Option<&Value> {
     const FRAMEWORK: [&str; 5] = ["System.", "Microsoft.", "Oracle.", "MS.", "Windows."];
-    frames
-        .iter()
-        .find(|f| f.pointer("/source/path").is_some())
-        .or_else(|| frames.iter().find(|f| !FRAMEWORK.iter().any(|p| f["name"].as_str().unwrap_or("").starts_with(p))))
-        .or_else(|| frames.first())
+    frames.iter().find(|f| f.pointer("/source/path").is_some()).or_else(|| frames.iter().find(|f| !FRAMEWORK.iter().any(|p| f["name"].as_str().unwrap_or("").starts_with(p)))).or_else(|| frames.first())
 }
 
 /// プローブを、モジュールの中の名前に合うメソッドすべての入口に置く（シンボルが無くても置く）。置けたら true。

@@ -240,13 +240,7 @@ impl Session {
         self.coverage.methods.push(built.methods.iter().enumerate().map(|(i, m)| (m.token, i)).collect());
         self.coverage.modules.insert(key, data_index);
         let decisions: usize = built.methods.iter().map(|m| m.decisions.len()).sum();
-        crate::log!(
-            "coverage: {} methods ({placed} entries), {decisions} decisions in {:.1} ms (analysis {:.1} ms): {}",
-            built.methods.len(),
-            started.elapsed().as_secs_f64() * 1000.0,
-            analyzed.as_secs_f64() * 1000.0,
-            module.path
-        );
+        crate::log!("coverage: {} methods ({placed} entries), {decisions} decisions in {:.1} ms (analysis {:.1} ms): {}", built.methods.len(), started.elapsed().as_secs_f64() * 1000.0, analyzed.as_secs_f64() * 1000.0, module.path);
         // まだ通っていない行も、画面に「通っていない」として出す。
         self.coverage.changed.extend(built.documents.iter().cloned());
         self.coverage.dirty.store(true, Ordering::SeqCst);

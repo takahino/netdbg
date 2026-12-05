@@ -17,9 +17,7 @@ pub fn list() -> Value {
             continue;
         }
         let Ok(bits) = target::bits_of_process(process_id) else { continue };
-        let managed = (bits == target::Bits::of_this_process() || usize::BITS == 64).then(|| {
-            win32::process_modules(process_id).iter().any(|m| m.eq_ignore_ascii_case("clr.dll") || m.eq_ignore_ascii_case("coreclr.dll"))
-        });
+        let managed = (bits == target::Bits::of_this_process() || usize::BITS == 64).then(|| win32::process_modules(process_id).iter().any(|m| m.eq_ignore_ascii_case("clr.dll") || m.eq_ignore_ascii_case("coreclr.dll")));
         processes.push(json!({ "pid": process_id, "name": name, "path": target::process_image_path(process_id), "bits": bits.name(), "managed": managed }));
     }
     processes.sort_by_key(|p| (p["managed"] != json!(true), p["name"].as_str().unwrap_or("").to_lowercase()));

@@ -4,7 +4,7 @@
 //! 当て、当てられなくなるまで繰り返す。残った goto が C# の規則（外側のブロックのラベルへだけ飛べる）を満たさなければ、
 //! 呼び出し側はそのメソッドを IL の形で書く。
 
-use super::ast::{visit, Expr, Label, Stmt, StmtKind};
+use super::ast::{label_counts, local_reads, temp_reads, Expr, Label, Stmt, StmtKind};
 use super::build::negate;
 use std::collections::{HashMap, HashSet};
 
@@ -12,11 +12,16 @@ use std::collections::{HashMap, HashSet};
 pub fn structure(body: &mut Vec<Stmt>) -> Result<(), String> {
     // 条件の一時変数を先に戻しておくと、while の条件がそのまま式になる。
     inline_condition_temps(body);
-    let mut counts = count_targets(body);
-    // 当てられる形がある限り繰り返す（一つ当てると、外側に次の形ができることがある）。
-    for _ in 0..64 {
-        if !pass(body, &mut counts) {
-            break;
+    remove_constant_conditions(body);
+    let mut counts = label_counts(body);
+    // 当てられる形がある限り繰り返す（一つ当てると、外側に次の形ができることがある）。本体の中に continue の goto が残る
+    // while は、ほかに当てられる形が無くなってから組む（先に組むと、本体の中の if を組む前に固まり、本体の中の別の
+    // ラベルへの goto が残る。コーパスで見つけた）。
+    for continues in [false, true] {
+        for _ in 0..64 {
+            if !pass(body, &mut counts, continues) {
+                break;
+            }
         }
     }
     remove_unused_labels(body, &counts);
@@ -25,32 +30,17 @@ pub fn structure(body: &mut Vec<Stmt>) -> Result<(), String> {
     check_gotos(body, &mut Vec::new())
 }
 
-/// goto と switch の飛び先ごとの数（入れ子の中も含む）。
-fn count_targets(body: &[Stmt]) -> HashMap<Label, usize> {
-    let mut counts = HashMap::new();
-    visit(body, &mut |s| match &s.kind {
-        StmtKind::Goto(label) => *counts.entry(*label).or_insert(0) += 1,
-        StmtKind::Switch { targets, .. } => {
-            for label in targets {
-                *counts.entry(*label).or_insert(0) += 1;
-            }
-        }
-        _ => {}
-    });
-    counts
-}
-
 /// 一回り。何か置き換えたら `true`。
-fn pass(body: &mut Vec<Stmt>, counts: &mut HashMap<Label, usize>) -> bool {
+fn pass(body: &mut Vec<Stmt>, counts: &mut HashMap<Label, usize>, continues: bool) -> bool {
     let mut changed = false;
     for stmt in body.iter_mut() {
         for inner in stmt.blocks_mut() {
-            changed |= pass(inner, counts);
+            changed |= pass(inner, counts, continues);
         }
     }
     let mut i = 0;
     while i < body.len() {
-        if remove_goto_next(body, i, counts) || while_loop(body, i, counts) || do_while(body, i, counts) || if_then(body, i, counts) || if_else(body, i, counts) {
+        if remove_goto_next(body, i, counts) || while_loop(body, i, counts, continues) || endless_loop(body, i, counts, continues) || do_while(body, i, counts) || if_then(body, i, counts) || if_else(body, i, counts) {
             changed = true;
             continue;
         }
@@ -61,16 +51,8 @@ fn pass(body: &mut Vec<Stmt>, counts: &mut HashMap<Label, usize>) -> bool {
 
 /// 範囲の中で定義されたラベルが、範囲の外から飛ばれていないか。
 fn closed(range: &[Stmt], counts: &HashMap<Label, usize>) -> bool {
-    let inner = count_targets(range);
-    let mut ok = true;
-    visit(range, &mut |s| {
-        if let StmtKind::Label(label) = s.kind {
-            if counts.get(&label).copied().unwrap_or(0) != inner.get(&label).copied().unwrap_or(0) {
-                ok = false;
-            }
-        }
-    });
-    ok
+    let inner = label_counts(range);
+    !super::ast::any_stmt(range, |s| matches!(s.kind, StmtKind::Label(label) if counts.get(&label).copied().unwrap_or(0) != inner.get(&label).copied().unwrap_or(0)))
 }
 
 /// `i` の次の、ラベルでない文の位置。
@@ -111,6 +93,9 @@ fn if_then(body: &mut Vec<Stmt>, i: usize, counts: &mut HashMap<Label, usize>) -
     if j == i + 1 || !closed(&body[i + 1..j], counts) {
         return false;
     }
+    if defer_to_inner(&body[i + 1..j], label) {
+        return false;
+    }
     let condition = negate(condition.clone());
     let inner: Vec<Stmt> = body.drain(i + 1..j).collect();
     decrement(counts, label);
@@ -130,6 +115,10 @@ fn if_else(body: &mut Vec<Stmt>, i: usize, counts: &mut HashMap<Label, usize>) -
     if j == i + 1 || !closed(&body[i + 1..j], counts) {
         return false;
     }
+    // `if_then` と同じく内側を先に組む（then が goto だけの if を、空の then の if-else にしない）。
+    if defer_to_inner(&body[i + 1..j], label) {
+        return false;
+    }
     let inner: Vec<Stmt> = body.drain(i + 1..j).collect();
     decrement(counts, label);
     if let StmtKind::If { then, otherwise, .. } = &mut body[i].kind {
@@ -141,17 +130,47 @@ fn if_else(body: &mut Vec<Stmt>, i: usize, counts: &mut HashMap<Label, usize>) -
 
 /// C# のコンパイラの while / for の形: `goto C; B: 本体…; C: 条件の文…; if (c) goto B;` →
 /// `while (true) { 条件の文…; if (!c) break; 本体… }`（条件の文が無ければ `while (c) { 本体… }`）。
-fn while_loop(body: &mut Vec<Stmt>, i: usize, counts: &mut HashMap<Label, usize>) -> bool {
-    let StmtKind::Goto(condition_label) = body[i].kind else { return false };
-    let Some(StmtKind::Label(body_label)) = body.get(i + 1).map(|s| s.kind.clone()) else { return false };
-    let Some(c) = label_position(body, i + 2, condition_label) else { return false };
-    // 条件の分岐（本体の頭へ戻る if）を、C のあとで探す。
-    let Some(back) = (c + 1..body.len()).find(|&k| is_branch_to(&body[k], body_label)) else { return false };
+///
+/// Roslyn の Release は、前の文が流れを終える（return など）とき、ループの前の `goto C` を書かず、前の分岐が C へ直に
+/// 飛ぶ（`if (a) goto C; …; return; B: 本体…; C: …`）。その形（`entered` が偽）も、ラベル C を while の前に残して戻す
+/// （C へ飛ぶのは「条件を調べる」ことで、while の頭と同じ）。
+fn while_loop(body: &mut Vec<Stmt>, i: usize, counts: &mut HashMap<Label, usize>, continues: bool) -> bool {
+    let count = |label: &Label| counts.get(label).copied().unwrap_or(0);
+    let (condition_label, body_label, entered, c, back) = match (&body[i].kind, body.get(i + 1).map(|s| &s.kind)) {
+        (StmtKind::Goto(condition_label), Some(StmtKind::Label(body_label))) => {
+            let (condition_label, body_label) = (*condition_label, *body_label);
+            let Some(c) = label_position(body, i + 2, condition_label) else { return false };
+            // 条件の分岐（本体の頭へ戻る if）を、C のあとで探す。
+            let Some(back) = (c + 1..body.len()).find(|&k| is_branch_to(&body[k], body_label)) else { return false };
+            // C へ飛ぶのは、頭の goto と、本体の中の continue にできる goto だけ（ほかから飛ぶなら別の形）。
+            // `if (a) continue; if (b) continue; …` の 2 つ目は、`if_then` が 1 つ目を包んだあと入れ子の中に残る。
+            let inner = if continues { continues_to(&body[i + 2..c], condition_label) } else { 0 };
+            if count(&condition_label) != 1 + inner {
+                return false;
+            }
+            (condition_label, body_label, true, c, back)
+        }
+        (StmtKind::Label(body_label), _) if i > 0 && body[i - 1].ends_flow() => {
+            let body_label = *body_label;
+            let Some(back) = (i + 1..body.len()).find(|&k| is_branch_to(&body[k], body_label)) else { return false };
+            // C は、戻る分岐の前の、いちばん近いラベル。C へは、ループより前の分岐だけが飛ぶ（本体の中からは飛ばない）。
+            let Some(c) = (i + 1..back).rev().find(|&k| matches!(body[k].kind, StmtKind::Label(_))) else { return false };
+            let StmtKind::Label(condition_label) = body[c].kind else { return false };
+            let before = label_counts(&body[..i]).get(&condition_label).copied().unwrap_or(0);
+            let inner = if continues { continues_to(&body[i + 1..c], condition_label) } else { 0 };
+            if before == 0 || before + inner != count(&condition_label) {
+                return false;
+            }
+            (condition_label, body_label, false, c, back)
+        }
+        _ => return false,
+    };
     // 戻る分岐の数は 1 つだけ（ほかから B へ飛ぶものがあれば、continue ではない別の形）。
-    if counts.get(&body_label).copied().unwrap_or(0) != 1 || counts.get(&condition_label).copied().unwrap_or(0) != 1 {
+    if count(&body_label) != 1 {
         return false;
     }
-    let loop_body = &body[i + 2..c];
+    let first = if entered { i + 2 } else { i + 1 };
+    let loop_body = &body[first..c];
     let condition_stmts = &body[c + 1..back];
     if !closed(loop_body, counts) || !closed(condition_stmts, counts) || condition_stmts.iter().any(Stmt::ends_flow) {
         return false;
@@ -159,13 +178,16 @@ fn while_loop(body: &mut Vec<Stmt>, i: usize, counts: &mut HashMap<Label, usize>
     let StmtKind::If { condition, .. } = body[back].kind.clone() else { return false };
     let il = body[back].il;
     let exit = body.get(back + 1).and_then(|s| if let StmtKind::Label(l) = s.kind { Some(l) } else { None });
-    let mut loop_body: Vec<Stmt> = body[i + 2..c].to_vec();
+    let mut loop_body: Vec<Stmt> = body[first..c].to_vec();
     let condition_stmts: Vec<Stmt> = body[c + 1..back].to_vec();
     decrement(counts, body_label);
-    decrement(counts, condition_label);
+    if entered {
+        decrement(counts, condition_label);
+    }
     let looped = if condition_stmts.is_empty() {
         let mut stmt = Stmt::new(StmtKind::While { condition, body: Vec::new() }, il);
         to_break_continue(&mut loop_body, exit, Some(condition_label), counts);
+        remove_trailing_continue(&mut loop_body);
         if let StmtKind::While { body, .. } = &mut stmt.kind {
             *body = loop_body;
         }
@@ -175,9 +197,74 @@ fn while_loop(body: &mut Vec<Stmt>, i: usize, counts: &mut HashMap<Label, usize>
         inner.push(Stmt::new(StmtKind::If { condition: negate(condition), then: vec![Stmt::new(StmtKind::Break, None)], otherwise: Vec::new() }, il));
         inner.extend(loop_body);
         to_break_continue(&mut inner, exit, Some(condition_label), counts);
+        remove_trailing_continue(&mut inner);
         Stmt::new(StmtKind::While { condition: Expr::Bool(true), body: inner }, None)
     };
-    body.splice(i..=back, [looped]);
+    if entered {
+        body.splice(i..=back, [looped]);
+    } else {
+        let label = Stmt::new(StmtKind::Label(condition_label), None);
+        body.splice(i..=back, [label, looped]);
+    }
+    true
+}
+
+/// 頭へ必ず戻るループ: `L: 本体…; goto L;` と、Debug の `goto C; B: 本体…; C: 条件の文…; goto B;` → `while (true) { … }`。
+/// 条件で変数を宣言する `while (F(out var x))` も、Roslyn は前の形にする（条件は本体の頭の、出口への分岐）。頭へ戻る goto が
+/// ほかにもあるとき（continue）は、最後が `if (c) goto L;` の形も組む（`… if (!c) break;`）。
+fn endless_loop(body: &mut Vec<Stmt>, i: usize, counts: &mut HashMap<Label, usize>, continues: bool) -> bool {
+    let count = |label: Label| counts.get(&label).copied().unwrap_or(0);
+    let after = |back: usize| body.get(back + 1).and_then(|s| if let StmtKind::Label(l) = s.kind { Some(l) } else { None });
+    let (mut inner, next, back, outside) = match (&body[i].kind, body.get(i + 1).map(|s| &s.kind)) {
+        (StmtKind::Goto(condition), Some(StmtKind::Label(top))) if count(*top) == 1 => {
+            let (condition, top) = (*condition, *top);
+            let Some(c) = label_position(body, i + 2, condition) else { return false };
+            let Some(back) = (c + 1..body.len()).find(|&k| body[k].kind == StmtKind::Goto(top)) else { return false };
+            let (looped, tested) = (&body[i + 2..c], &body[c + 1..back]);
+            let repeats = if continues { continues_to(looped, condition) } else { 0 };
+            if count(condition) != 1 + repeats || !closed(looped, counts) || !closed(tested, counts) || tested.iter().any(Stmt::ends_flow) {
+                return false;
+            }
+            let inner: Vec<Stmt> = tested.iter().chain(looped).cloned().collect();
+            decrement(counts, top);
+            decrement(counts, condition);
+            (inner, condition, back, 0)
+        }
+        (StmtKind::Label(top), _) => {
+            let top = *top;
+            let Some(back) = (i + 1..body.len()).rev().find(|&k| body[k].kind == StmtKind::Goto(top) || is_branch_to(&body[k], top)) else { return false };
+            let looped = &body[i + 1..back];
+            let inside = label_counts(looped).get(&top).copied().unwrap_or(0);
+            // 頭へ戻る goto は if にまとめられないので、待たずに continue と数える。
+            let repeats = continues_to(looped, top);
+            let outside = count(top).saturating_sub(1 + inside);
+            let branch = is_branch_to(&body[back], top);
+            // 戻る分岐が条件つき 1 つだけなら、do-while にする。
+            if repeats != inside || (outside > 0 && !continues) || (branch && (repeats == 0 || outside > 0)) || !closed(looped, counts) {
+                return false;
+            }
+            let mut inner = looped.to_vec();
+            if let StmtKind::If { condition, .. } = &body[back].kind {
+                let mut leave = Stmt::new(StmtKind::If { condition: negate(condition.clone()), then: vec![Stmt::new(StmtKind::Break, None)], otherwise: Vec::new() }, body[back].il);
+                leave.absorb(&body[back]);
+                inner.push(leave);
+            }
+            decrement(counts, top);
+            (inner, top, back, outside)
+        }
+        _ => return false,
+    };
+    to_break_continue(&mut inner, after(back), Some(next), counts);
+    remove_trailing_continue(&mut inner);
+    let mut looped = Stmt::new(StmtKind::While { condition: Expr::Bool(true), body: inner }, body[back].il);
+    if !matches!(body[back].kind, StmtKind::If { .. }) {
+        looped.absorb(&body[back]);
+    } else {
+        looped.il = None;
+    }
+    // ループの外からも飛ばれるラベルは、while の前に残す（頭へ飛ぶのと同じ）。
+    let label = (outside > 0).then(|| Stmt::new(StmtKind::Label(next), None));
+    body.splice(i..=back, label.into_iter().chain([looped]));
     true
 }
 
@@ -201,14 +288,73 @@ fn do_while(body: &mut Vec<Stmt>, i: usize, counts: &mut HashMap<Label, usize>) 
     true
 }
 
+/// `if (a) goto L; [range] L:` の range に同じラベルへの `if (b) goto L;` があり、range が return か throw で終わるなら、
+/// 内側を先に組む（`if (a) goto L; if (b) goto L; S…; return; L:` は、Roslyn の Release の `if (a && b) { S…; return; }`。
+/// 外側を先に組むと、内側の goto が外のラベルへ飛ぶ形で残る）。ほかの形は今までどおり外側から組む。分岐とラベルだけの
+/// 並び（文字の switch の二分探索）や、値にする `&&`（`… s = c; goto E; F: s = false;`）は、外側から組んだ形を `sugar`
+/// が switch や `&&` に戻すので、崩さない。
+fn defer_to_inner(range: &[Stmt], label: Label) -> bool {
+    let returns = range.last().is_some_and(|s| matches!(s.kind, StmtKind::Return(_) | StmtKind::Throw(_)));
+    returns && range.iter().any(|s| is_branch_to(s, label))
+}
+
 /// `if (c) goto label;` か。
 fn is_branch_to(stmt: &Stmt, label: Label) -> bool {
     matches!(&stmt.kind, StmtKind::If { then, otherwise, .. } if otherwise.is_empty() && matches!(then.as_slice(), [Stmt { kind: StmtKind::Goto(l), .. }] if *l == label))
 }
 
+/// ループの本体の終わりの `continue;`（何もしない）を消す。終わりの文が try か if なら、その中の終わりも（内側の try を
+/// 抜ける `leave` が、外のループの条件へ直に飛ぶ形。残すと、内側の foreach が戻らない。コーパスで見つけた）。try を
+/// 抜けると finally が動くのは、continue でも、落ちて抜けても同じ。
+fn remove_trailing_continue(body: &mut Vec<Stmt>) {
+    match body.last_mut().map(|s| &mut s.kind) {
+        Some(StmtKind::Continue) => {
+            body.pop();
+        }
+        Some(StmtKind::Try { body: inner, catches, .. }) => {
+            remove_trailing_continue(inner);
+            catches.iter_mut().for_each(|c| remove_trailing_continue(&mut c.body));
+        }
+        Some(StmtKind::If { then, otherwise, .. }) => {
+            remove_trailing_continue(then);
+            remove_trailing_continue(otherwise);
+        }
+        _ => {}
+    }
+}
+
+/// ループの本体の中で、`to_break_continue` が continue にする `goto label` の数（たどる所も同じ）。
+fn continues_to(body: &[Stmt], label: Label) -> usize {
+    let looping = unformed_loops(body);
+    body.iter()
+        .zip(looping)
+        .filter(|(_, looping)| !looping)
+        .map(|(stmt, _)| match &stmt.kind {
+            StmtKind::Goto(l) if *l == label => 1,
+            StmtKind::Try { body, catches, .. } => continues_to(body, label) + catches.iter().map(|c| continues_to(&c.body, label)).sum::<usize>(),
+            StmtKind::If { then, otherwise, .. } => continues_to(then, label) + continues_to(otherwise, label),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// まだ平らなままの内側のループ（後ろの文から戻るラベルと、その文の間）に入る文。ここの goto を外のループの break や
+/// continue にすると、あとで内側のループを組んだときに、内側のものになる（流れが変わる）。
+fn unformed_loops(body: &[Stmt]) -> Vec<bool> {
+    let mut looping = vec![false; body.len()];
+    for (start, stmt) in body.iter().enumerate() {
+        let StmtKind::Label(label) = stmt.kind else { continue };
+        if let Some(end) = (start + 1..body.len()).rev().find(|&k| label_counts(std::slice::from_ref(&body[k])).contains_key(&label)) {
+            looping[start..=end].fill(true);
+        }
+    }
+    looping
+}
+
 /// ループの本体の、出口への goto を break に、条件への goto を continue にする（内側のループの中は除く）。
 fn to_break_continue(body: &mut [Stmt], exit: Option<Label>, next: Option<Label>, counts: &mut HashMap<Label, usize>) {
-    for stmt in body.iter_mut() {
+    let looping = unformed_loops(body);
+    for (stmt, _) in body.iter_mut().zip(looping).filter(|(_, looping)| !looping) {
         match stmt.kind {
             StmtKind::Goto(label) if Some(label) == exit => {
                 decrement(counts, label);
@@ -235,8 +381,8 @@ fn to_break_continue(body: &mut [Stmt], exit: Option<Label>, next: Option<Label>
     }
 }
 
-/// 飛ばれていないラベルを消す。
-fn remove_unused_labels(body: &mut Vec<Stmt>, counts: &HashMap<Label, usize>) {
+/// 飛ばれていないラベル（`counts` が 0 か、無いもの）を消す。
+pub(super) fn remove_unused_labels(body: &mut Vec<Stmt>, counts: &HashMap<Label, usize>) {
     body.retain(|s| !matches!(s.kind, StmtKind::Label(l) if counts.get(&l).copied().unwrap_or(0) == 0));
     for stmt in body.iter_mut() {
         for inner in stmt.blocks_mut() {
@@ -245,10 +391,33 @@ fn remove_unused_labels(body: &mut Vec<Stmt>, counts: &HashMap<Label, usize>) {
     }
 }
 
+/// Debug ビルドの `while (true)` の条件（`V = true; goto B;`。V は読まれない）の、代入を消す。
+fn remove_constant_conditions(body: &mut Vec<Stmt>) {
+    let reads = local_reads(body);
+    fn walk(block: &mut Vec<Stmt>, reads: &HashMap<u16, usize>) {
+        for stmt in block.iter_mut() {
+            for inner in stmt.blocks_mut() {
+                walk(inner, reads);
+            }
+        }
+        for i in (0..block.len().saturating_sub(1)).rev() {
+            let constant = matches!(&block[i].kind, StmtKind::Assign(Expr::Local(l), Expr::Bool(true) | Expr::Int(1)) if !reads.contains_key(l));
+            let back = matches!(block[i + 1].kind, StmtKind::Goto(label) if block[..i].iter().any(|s| s.kind == StmtKind::Label(label)));
+            if constant && back {
+                let removed = block.remove(i);
+                let mut merged = Stmt::new(block[i].kind.clone(), removed.il);
+                merged.absorb(&removed);
+                merged.absorb(&block[i]);
+                block[i] = merged;
+            }
+        }
+    }
+    walk(body, &reads);
+}
+
 /// Debug ビルドの形 `V = 条件; if (V) …`（V はここでしか読まない）を、`if (条件) …` にする。
 fn inline_condition_temps(body: &mut Vec<Stmt>) {
-    let mut reads: HashMap<u16, usize> = HashMap::new();
-    count_local_reads(body, &mut reads);
+    let reads = local_reads(body);
     inline_in(body, &reads);
 }
 
@@ -308,23 +477,44 @@ fn replace_local(condition: &mut Expr, local: u16, value: &Expr) -> bool {
     }
 }
 
-fn count_local_reads(body: &[Stmt], reads: &mut HashMap<u16, usize>) {
-    visit(body, &mut |s| {
-        for (k, e) in s.expressions().into_iter().enumerate() {
-            // 代入先そのもの（`v = …` の v）は読みではない（フィールドの持ち主などは読み）。
-            if k == 0 && matches!(&s.kind, StmtKind::Assign(Expr::Local(_), _)) {
-                continue;
-            }
-            count_expr_reads(e, reads);
+/// 書き方を戻したあとの本体が、C# の規則を満たすか: goto は外側（か同じ）のブロックのラベルへだけ飛び、switch の節は
+/// 次の節へ流れ落ちない（CS0159、CS8070、CS0163）。
+/// `L: try { L: … goto L; }`（try の前と、try の頭の両方に付いたラベル）の、前のほうを消す（CS0158）。前のほうへ飛ぶ goto が
+/// try の外に無いとき。
+pub fn remove_shadowed_labels(body: &mut Vec<Stmt>) {
+    let counts = super::ast::label_counts(body);
+    remove_shadowed_in(body, &counts);
+}
+
+fn remove_shadowed_in(block: &mut Vec<Stmt>, counts: &std::collections::HashMap<super::ast::Label, usize>) {
+    for i in (0..block.len().saturating_sub(1)).rev() {
+        let StmtKind::Label(label) = block[i].kind else { continue };
+        let StmtKind::Try { body, .. } = &block[i + 1].kind else { continue };
+        let inside = matches!(body.first().map(|s| &s.kind), Some(StmtKind::Label(l)) if *l == label);
+        if inside && counts.get(&label).copied().unwrap_or(0) == super::ast::goto_count(std::slice::from_ref(&block[i + 1]), label) {
+            let removed = block.remove(i);
+            block[i].absorb(&removed);
+        }
+    }
+    for stmt in block {
+        for inner in stmt.blocks_mut() {
+            remove_shadowed_in(inner, counts);
+        }
+    }
+}
+
+pub(super) fn check_written(body: &[Stmt]) -> Result<(), String> {
+    check_gotos(body, &mut Vec::new())?;
+    let mut falls = false;
+    super::ast::visit(body, &mut |s| {
+        if let StmtKind::SwitchBlock { sections, .. } = &s.kind {
+            falls |= sections.iter().any(|section| !section.body.last().is_some_and(|last| matches!(last.kind, StmtKind::Return(_) | StmtKind::Throw(_) | StmtKind::Goto(_) | StmtKind::Break | StmtKind::Continue) || last.ends_flow()));
         }
     });
-}
-fn count_expr_reads(expr: &Expr, reads: &mut HashMap<u16, usize>) {
-    if let Expr::Local(l) = expr {
-        *reads.entry(*l).or_insert(0) += 1;
-        return;
+    if falls {
+        return Err(tr!("A switch section falls through to the next one"));
     }
-    expr.for_each_child(&mut |child| count_expr_reads(child, reads));
+    Ok(())
 }
 
 /// 残った goto が、外側（か同じ）のブロックのラベルへ飛んでいるか。`scopes` は外側から順の、見えるラベル。
@@ -357,17 +547,7 @@ fn check_gotos(body: &[Stmt], scopes: &mut Vec<HashSet<Label>>) -> Result<(), St
 
 /// 一度も読まれない一時変数への代入（値に副作用が無いもの）を消す。
 fn remove_dead_temps(body: &mut Vec<Stmt>) {
-    let mut reads = HashSet::new();
-    visit(body, &mut |s| {
-        for (k, e) in s.expressions().into_iter().enumerate() {
-            // 代入先の一時変数そのものは読みではない。
-            if k == 0 && matches!(&s.kind, StmtKind::Assign(Expr::Temp(_), _)) {
-                continue;
-            }
-            collect_temps(e, &mut reads);
-        }
-    });
-    remove_dead_in(body, &reads);
+    remove_dead_in(body, &temp_reads(body));
 }
 fn remove_dead_in(body: &mut Vec<Stmt>, reads: &HashSet<u32>) {
     body.retain(|s| !matches!(&s.kind, StmtKind::Assign(Expr::Temp(t), value) if !reads.contains(t) && value.is_simple()));
@@ -378,14 +558,6 @@ fn remove_dead_in(body: &mut Vec<Stmt>, reads: &HashSet<u32>) {
     }
 }
 
-/// 式の中の一時変数の番号を集める。
-pub(super) fn collect_temps(expr: &Expr, found: &mut HashSet<u32>) {
-    if let Expr::Temp(t) = expr {
-        found.insert(*t);
-    }
-    expr.for_each_child(&mut |child| collect_temps(child, found));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -394,6 +566,16 @@ mod tests {
         Stmt::new(kind, None)
     }
 
+    #[test]
+    fn written_bodies_must_follow_the_csharp_rules() {
+        use super::super::ast::{Case, Section};
+        let section = |body: Vec<Stmt>| Section { cases: vec![Case::Int(1)], default: false, body };
+        let switch = |body: Vec<Stmt>| vec![s(StmtKind::SwitchBlock { value: Expr::Local(0), sections: vec![section(body)], ty: None })];
+        assert!(check_written(&switch(vec![s(StmtKind::Break)])).is_ok());
+        assert!(check_written(&switch(vec![s(StmtKind::Expr(Expr::Local(1)))])).is_err(), "次の節へ流れ落ちる");
+        let inner_label = vec![s(StmtKind::Goto(7)), s(StmtKind::If { condition: Expr::Local(0), then: vec![s(StmtKind::Label(7))], otherwise: Vec::new() })];
+        assert!(check_written(&inner_label).is_err(), "内側のブロックのラベルへは飛べない");
+    }
     fn call(name: &str) -> Stmt {
         s(StmtKind::Assign(Expr::Literal(name.into()), Expr::Int(1)))
     }
@@ -412,6 +594,23 @@ mod tests {
         assert_eq!(*condition, Expr::Not(Box::new(Expr::Local(0))));
         assert_eq!(then.len(), 1);
         assert!(otherwise.is_empty());
+    }
+
+    /// Roslyn の Release の形: `if (a) goto C; if (b) goto C; s; return; B: 本体; C: if (c) goto B; 後`。
+    /// → `if (!a) { if (!b) { s; return; } } C: while (c) { 本体 } 後`（`&&` にまとめるのは書き方の段）。
+    #[test]
+    fn the_release_shape_without_a_goto_into_the_loop_becomes_while() {
+        let ret = s(StmtKind::Return(None));
+        let mut body = vec![branch(Expr::Local(0), 20), branch(Expr::Local(1), 20), call("s"), ret, s(StmtKind::Label(10)), call("body"), s(StmtKind::Label(20)), branch(Expr::Local(2), 10), call("after")];
+        structure(&mut body).unwrap();
+        let kinds: Vec<&StmtKind> = body.iter().map(|s| &s.kind).collect();
+        let [StmtKind::If { condition, then, otherwise }, StmtKind::While { condition: looped, .. }, StmtKind::Assign(..)] = kinds[..] else { panic!("{body:?}") };
+        assert_eq!(*condition, Expr::Not(Box::new(Expr::Local(0))));
+        assert_eq!(*looped, Expr::Local(2));
+        assert!(otherwise.is_empty());
+        let [Stmt { kind: StmtKind::If { condition: inner, then: inner_then, .. }, .. }] = then.as_slice() else { panic!("{then:?}") };
+        assert_eq!(*inner, Expr::Not(Box::new(Expr::Local(1))));
+        assert_eq!(inner_then.len(), 2, "goto が残らない");
     }
 
     #[test]

@@ -530,7 +530,6 @@ fn read_tree(engine: &Engine) -> Result<Vec<tree::Control>, String> {
         return Err(tr!("The target was stopped, so the names and text of the windows could not be read."));
     }
     gui::on_gui_thread(move || gui::watch::read_controls(process_id), GUI_TIMEOUT)
-
 }
 
 /// 対象の見えている窓（ダイアログも）を、重なりのとおりに 1 枚に写す。画素（塗るため）、PNG、前の窓の見出し。

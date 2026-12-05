@@ -318,7 +318,6 @@ pub fn element_id(runtime_id: &[i32]) -> usize {
 
 const ELEMENT_ID_MARK: u32 = 0x8000_0000;
 
-
 /// 種類（WinForms の側の名前にそろえる）。
 #[allow(non_upper_case_globals)] // 生成した定数の名前は SDK のまま
 pub fn kind_of(control_type: CONTROLTYPEID) -> &'static str {

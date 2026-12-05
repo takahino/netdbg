@@ -49,9 +49,7 @@ pub fn SourceView() -> impl IntoView {
         let Some(source) = store.source.get().filter(|s| s.path.eq_ignore_ascii_case(&path)) else { return HashMap::new() };
         let frame = store.frame.get();
         let first = store.frames.with(|frames| frames.iter().find(|f| Some(f.id) == frame).and_then(|f| f.method_lines)).map_or(line, |(first, _)| first);
-        let values: HashMap<String, String> = store.variables.with(|roots| {
-            roots.first().and_then(|scope| scope.children.as_ref()).into_iter().flatten().filter(|v| !v.name.contains(' ')).map(|v| (v.name.clone(), v.value.clone())).collect()
-        });
+        let values: HashMap<String, String> = store.variables.with(|roots| roots.first().and_then(|scope| scope.children.as_ref()).into_iter().flatten().filter(|v| !v.name.contains(' ')).map(|v| (v.name.clone(), v.value.clone())).collect());
         inline::inline_values(&source.lines, first, line, &values)
     });
     let title = move || store.source.with(|s| s.as_ref().map(|s| s.path.clone()).unwrap_or_default());

@@ -480,9 +480,9 @@ impl Parser<'_> {
             // 複合代入（`+=`、`<<=` など）も、二項演算子としては読まない（代入は、上の `expression` が読む）。
             let mut next = rest.chars();
             let doubled = next.next().is_some_and(|first| next.next() == Some(first));
-            let Some(&(text, op)) = operators.iter().find(|(text, _)| {
-                rest.starts_with(text) && !(text.len() == 1 && doubled) && !(matches!(*text, "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<<" | ">>" | ">>>") && rest[text.len()..].starts_with('='))
-            }) else {
+            let Some(&(text, op)) =
+                operators.iter().find(|(text, _)| rest.starts_with(text) && !(text.len() == 1 && doubled) && !(matches!(*text, "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<<" | ">>" | ">>>") && rest[text.len()..].starts_with('=')))
+            else {
                 return Ok(left);
             };
             for _ in 0..text.len() {
@@ -588,7 +588,9 @@ impl Parser<'_> {
         let word: String = ahead.clone().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
         match ahead.peek() {
             // `await is T`、`await as T` などは、変数の `await`。
-            Some(c) if c.is_alphabetic() || *c == '_' => spaced && !matches!(word.as_str(), "is" | "as" | "switch" | "with" | "and" | "or" | "in" | "equals" | "select" | "where" | "orderby" | "group" | "into" | "on" | "by" | "ascending" | "descending"),
+            Some(c) if c.is_alphabetic() || *c == '_' => {
+                spaced && !matches!(word.as_str(), "is" | "as" | "switch" | "with" | "and" | "or" | "in" | "equals" | "select" | "where" | "orderby" | "group" | "into" | "on" | "by" | "ascending" | "descending")
+            }
             Some('(' | '"' | '$' | '@' | '\'' | '!' | '~') => true,
             Some(c) => spaced && c.is_ascii_digit(),
             None => false,

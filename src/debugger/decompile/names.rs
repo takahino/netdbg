@@ -5,6 +5,7 @@
 
 use super::sig::{self, MethodSig, Ty};
 use crate::debugger::metadata::{Metadata, FIELD, MEMBER_REF, METHOD_DEF, METHOD_SPEC, STAND_ALONE_SIG, TYPE_DEF, TYPE_REF, TYPE_SPEC};
+use crate::debugger::references::References;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 
@@ -28,16 +29,37 @@ pub struct MethodRef {
     pub method_arguments: Vec<String>,
 }
 
+impl MethodRef {
+    /// 宣言している型の名前から、名前空間の修飾を外したもの（`System.Type` → `Type`）。ほかの型と名前が重なると修飾つきで
+    /// 書くので、フレームワークの型かどうかを名前で見る所は、これで比べる。
+    pub fn declaring_simple(&self) -> &str {
+        let head = self.declaring.find('<').unwrap_or(self.declaring.len());
+        self.declaring[..head].rfind('.').map_or(&self.declaring, |at| &self.declaring[at + 1..])
+    }
+}
+
 pub struct Names<'a> {
     pub md: &'a Metadata,
     used: RefCell<BTreeSet<String>>,
     /// いま書いているファイルの型（入れ子と、このモジュールの基底の型を含む）のメンバーの名前。同じ名前の型は、
     /// 名前空間つきで書く（メンバーの方に結び付くので）。
     members: RefCell<std::collections::HashSet<String>>,
+    /// いま書いている型の、ほかのアセンブリの基底の型のメンバーのうち、名前空間の頭（`System`）と同じ名前のもの
+    /// （`TimeProvider.System`）。
+    external_members: RefCell<std::collections::HashSet<String>>,
     /// 型引数の文脈の無い（ジェネリックでない型とメソッドの中の）`method_ref` の答え。同じファイルの中だけで使う
     /// （名前を引くと `using` と名前の重なりが決まるので、ファイルが変わったら捨てる）。
     method_cache: RefCell<HashMap<u32, Option<MethodRef>>>,
     lookups: OnceCell<Lookups>,
+    /// 2 つ以上の参照が定義する型（名前空間、名前）。
+    duplicated: OnceCell<std::collections::HashSet<(String, String)>>,
+    /// 参照しているアセンブリ（名前の重なりを確かめる。無ければモジュールの中だけで判定する）。
+    references: Option<&'a References>,
+    /// 外のメソッドの中に書く、何も捕まえないローカル関数（D-123 の 1 版の表。ローカル関数の行 → 外のメソッドの行と名前）。
+    /// 型を書く前に `writer.rs` が入れる。表示用のクラスのローカル関数（2 版）の名前が、これと重ならないかを見る。
+    local_functions: RefCell<HashMap<u32, (u32, String)>>,
+    /// いま書いているファイルの型の名前空間（`enter_type` が入れる）。型の名前が、外側の名前空間の子の名前空間に隠されるかを見る。
+    current_namespace: RefCell<String>,
 }
 
 /// 子から親を引く表（メタデータの表は親から子の向きにしか並んでいないので、毎回頭から探すと二乗になる）。
@@ -58,20 +80,108 @@ pub struct Lookups {
 
     /// イベントの add / remove のメソッドの行（MethodSemantics から）。
     pub event_accessors: std::collections::HashSet<u32>,
+
+    /// 型の行 → その中に入れ子で宣言した型の行（行の昇順）。
+    pub nested: HashMap<u32, Vec<u32>>,
+
+    /// このモジュールと参照しているアセンブリにある名前空間（`A.B.C` なら `A`、`A.B`、`A.B.C` も）。
+    pub namespaces: std::collections::HashSet<String>,
 }
 
 /// C# のキーワード。識別子に使うときは `@` を付ける。
 const KEYWORDS: &[&str] = &[
-    "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const", "continue", "decimal", "default", "delegate", "do",
-    "double", "else", "enum", "event", "explicit", "extern", "false", "finally", "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int",
-    "interface", "internal", "is", "lock", "long", "namespace", "new", "null", "object", "operator", "out", "override", "params", "private", "protected", "public",
-    "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw", "true", "try",
-    "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "virtual", "void", "volatile", "while",
+    "abstract",
+    "as",
+    "base",
+    "bool",
+    "break",
+    "byte",
+    "case",
+    "catch",
+    "char",
+    "checked",
+    "class",
+    "const",
+    "continue",
+    "decimal",
+    "default",
+    "delegate",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "event",
+    "explicit",
+    "extern",
+    "false",
+    "finally",
+    "fixed",
+    "float",
+    "for",
+    "foreach",
+    "goto",
+    "if",
+    "implicit",
+    "in",
+    "int",
+    "interface",
+    "internal",
+    "is",
+    "lock",
+    "long",
+    "namespace",
+    "new",
+    "null",
+    "object",
+    "operator",
+    "out",
+    "override",
+    "params",
+    "private",
+    "protected",
+    "public",
+    "readonly",
+    "ref",
+    "return",
+    "sbyte",
+    "sealed",
+    "short",
+    "sizeof",
+    "stackalloc",
+    "static",
+    "string",
+    "struct",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typeof",
+    "uint",
+    "ulong",
+    "unchecked",
+    "unsafe",
+    "ushort",
+    "using",
+    "virtual",
+    "void",
+    "volatile",
+    "while",
 ];
 
 /// C# のキーワードか。
 pub fn is_keyword(name: &str) -> bool {
     KEYWORDS.contains(&name)
+}
+
+/// 同じ名前の型引数（コンパイラが作ったローカル関数は、外のメソッドの型引数を頭に足す）の 2 つ目からに、番号を付ける。
+fn distinct(mut names: Vec<String>) -> Vec<String> {
+    for i in 1..names.len() {
+        if names[..i].contains(&names[i]) {
+            names[i] = format!("{}_{i}", names[i]);
+        }
+    }
+    names
 }
 
 /// 識別子。キーワードなら `@` を付ける。コンパイラが作った名前（`<Main>b__0_0`、`<PrivateImplementationDetails>`）は、
@@ -84,7 +194,11 @@ pub fn ident(name: &str) -> String {
         return name.to_string();
     }
     let mangled: String = name.chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' }).collect();
-    if mangled.starts_with(|c: char| c.is_ascii_digit()) { format!("_{mangled}") } else { mangled }
+    if mangled.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("_{mangled}")
+    } else {
+        mangled
+    }
 }
 
 /// フィールドの名前。自動プロパティのバッキング フィールド（`<X>k__BackingField`）は、プロパティの名前で書く
@@ -154,7 +268,53 @@ pub fn string_literal(text: &str) -> String {
 
 impl<'a> Names<'a> {
     pub fn new(md: &'a Metadata) -> Names<'a> {
-        Names { md, used: RefCell::new(BTreeSet::new()), members: RefCell::default(), method_cache: RefCell::default(), lookups: OnceCell::new() }
+        Names {
+            md,
+            used: RefCell::new(BTreeSet::new()),
+            members: RefCell::default(),
+            method_cache: RefCell::default(),
+            lookups: OnceCell::new(),
+            references: None,
+            local_functions: RefCell::default(),
+            current_namespace: RefCell::default(),
+            duplicated: OnceCell::new(),
+            external_members: RefCell::default(),
+        }
+    }
+
+    /// 参照しているアセンブリも見て、名前の重なりを確かめる（D-111）。
+    pub fn with_references(md: &'a Metadata, references: &'a References) -> Names<'a> {
+        Names { references: Some(references), ..Names::new(md) }
+    }
+
+    /// 何も捕まえないローカル関数の表（D-123）に足す。
+    pub fn add_local_function(&self, row: u32, container: u32, name: &str) {
+        self.local_functions.borrow_mut().insert(row, (container, name.to_string()));
+    }
+
+    /// 表にあるローカル関数なら、その外のメソッドの行と名前。
+    pub fn local_function(&self, row: u32) -> Option<(u32, String)> {
+        self.local_functions.borrow().get(&row).cloned()
+    }
+
+    /// 外のメソッド `container` の、表にあるローカル関数の行。
+    pub fn local_functions_of(&self, container: u32) -> Vec<u32> {
+        let mut rows: Vec<u32> = self.local_functions.borrow().iter().filter(|(_, (c, _))| *c == container).map(|(row, _)| *row).collect();
+        rows.sort();
+        rows
+    }
+
+    /// ローカル関数 `raw`（`<M>g__F|N_K`）と同じ外のメソッドの、表にあるローカル関数の名前。外のメソッドの名前が M で、
+    /// 番号 N が同じもの（オーバーロードの別の版のものは入れない）。N が読めなければ、名前が M のものすべて。
+    pub fn local_function_names_of(&self, container_name: &str, raw: &str) -> Vec<String> {
+        let md = self.md;
+        let ordinal = super::locals::function_ordinal(raw);
+        self.local_functions
+            .borrow()
+            .iter()
+            .filter(|(row, (container, _))| md.string(md.cell(METHOD_DEF, *container, 3)) == container_name && (ordinal.is_none() || super::locals::function_ordinal(md.string(md.cell(METHOD_DEF, **row, 3))) == ordinal))
+            .map(|(_, (_, name))| name.clone())
+            .collect()
     }
 
     /// 子から親を引く表（初めて使うときに作る）。
@@ -181,6 +341,9 @@ impl<'a> Names<'a> {
                 lookups.property_map.insert(md.cell(PROPERTY_MAP, row, 0), row);
             }
             for row in 1..=md.rows(TYPE_DEF) {
+                if let Some(outer) = md.enclosing_type(row) {
+                    lookups.nested.entry(outer).or_default().push(row);
+                }
                 if md.enclosing_type(row).is_none() {
                     lookups.namespaces_of.entry(md.string(md.cell(TYPE_DEF, row, 1)).to_string()).or_default().insert(md.string(md.cell(TYPE_DEF, row, 2)).to_string());
                 }
@@ -189,6 +352,32 @@ impl<'a> Names<'a> {
             for row in 1..=md.rows(TYPE_REF) {
                 if md.cell(TYPE_REF, row, 0) & 3 != 3 {
                     lookups.namespaces_of.entry(md.string(md.cell(TYPE_REF, row, 1)).to_string()).or_default().insert(md.string(md.cell(TYPE_REF, row, 2)).to_string());
+                }
+            }
+            // 参照先の public な型のうち、このモジュールが使う名前空間にあるもの（その名前空間は `using` に出る）。モジュールの
+            // 型と同じ名前があれば重なる（Newtonsoft.Json の `ErrorEventArgs` と `System.IO.ErrorEventArgs`）。使わない名前空間の
+            // 型（`System.Timers.Timer` など）は、`using` に出ないので重ならない。
+            let mut namespaces: Vec<String> = lookups.namespaces_of.values().flatten().cloned().collect();
+            if let Some(references) = self.references {
+                let used: std::collections::HashSet<String> = lookups.namespaces_of.values().flatten().cloned().collect();
+                for (namespace, name) in references.public_types(md) {
+                    namespaces.push(namespace.clone());
+                    if used.contains(&namespace) {
+                        if let Some(set) = lookups.namespaces_of.get_mut(&name) {
+                            set.insert(namespace);
+                        }
+                    }
+                }
+            }
+
+            for namespace in namespaces {
+                let mut prefix = String::new();
+                for part in namespace.split('.').filter(|p| !p.is_empty()) {
+                    if !prefix.is_empty() {
+                        prefix.push('.');
+                    }
+                    prefix.push_str(part);
+                    lookups.namespaces.insert(prefix.clone());
                 }
             }
 
@@ -215,6 +404,7 @@ impl<'a> Names<'a> {
     /// 型の分も入れる。プロパティとイベントは、アクセサーの名前（`get_X`、`add_X`）から。
     pub fn enter_type(&self, row: u32) {
         self.method_cache.borrow_mut().clear();
+        *self.current_namespace.borrow_mut() = self.md.string(self.md.cell(TYPE_DEF, row, 2)).to_string();
         let mut members = self.members.borrow_mut();
         members.clear();
         let md = self.md;
@@ -223,9 +413,29 @@ impl<'a> Names<'a> {
         while index < types.len() {
             let current = types[index];
             index += 1;
-            types.extend((1..=md.rows(TYPE_DEF)).filter(|&r| md.enclosing_type(r) == Some(current)));
+            types.extend(self.lookups().nested.get(&current).into_iter().flatten().copied());
             if let Some(base) = md.base_type(current).filter(|b| !types.contains(b)) {
                 types.push(base);
+            }
+        }
+        let mut external = self.external_members.borrow_mut();
+        external.clear();
+        for &t in &types {
+            let base = md.cell(TYPE_DEF, t, 3);
+            if base & 3 == 1 && base >> 2 != 0 {
+                if let (Some((assembly, namespace, name)), Some(references)) = (self.external_path((TYPE_REF as u32) << 24 | base >> 2), self.references) {
+                    if namespace != "System" || name != "Object" && name != "ValueType" && name != "Enum" {
+                        if references.declares_method(&assembly, &namespace, &name, "get_System", None) == Some(true) {
+                            external.insert("System".to_string());
+                        }
+                    }
+                }
+            }
+        }
+        // 入れ子の型の名前も（`Recorded.DirectoryInfo` の中の `System.IO.DirectoryInfo`）。
+        for &t in &types {
+            for &nested in self.lookups().nested.get(&t).into_iter().flatten() {
+                members.insert(md.string(md.cell(TYPE_DEF, nested, 1)).to_string());
             }
         }
         for &t in &types {
@@ -238,6 +448,11 @@ impl<'a> Names<'a> {
                 members.insert(md.string(md.cell(FIELD, field, 1)).to_string());
             }
         }
+    }
+
+    /// 名前空間 `System` の型の書き方（トークンの無いところで、型の名前だけを書くとき）。
+    pub fn system_type(&self, name: &str) -> String {
+        format!("{}{name}", self.namespace_prefix("System", name))
     }
 
     fn use_namespace(&self, namespace: &str) {
@@ -253,21 +468,74 @@ impl<'a> Names<'a> {
             return String::new();
         }
         // メンバーの名前と同じ型の名前（`Convert` という名前のメソッドを持つ型の中の `Convert.ToInt32`）も、名前空間つき。
-        if self.lookups().namespaces_of.get(raw).is_some_and(|set| set.len() > 1) || self.members.borrow().contains(raw) {
+        if self.lookups().namespaces_of.get(raw).is_some_and(|set| set.len() > 1) || self.members.borrow().contains(raw) || self.hidden_by_namespace(raw, true) {
+            // 修飾の頭の名前空間も、外側の名前空間の子に隠されうる（`namespace Kontent.Statiq` の中の `Statiq.Common.X`）。
+            let root = namespace.split('.').next().unwrap_or(namespace);
+            if self.hidden_by_namespace(root, false) || self.external_members.borrow().contains(root) {
+                return format!("global::{namespace}.");
+            }
             return format!("{namespace}.");
         }
         self.use_namespace(namespace);
         String::new()
     }
 
+    /// 型の名前 `raw` が、いま書いている名前空間か、その外側の名前空間の子の名前空間（グローバルの名前空間の直下も）と
+    /// 同じか。C# は名前を内側の名前空間から外へ探し、ファイルの頭の `using` より先に名前空間に結び付く（`namespace
+    /// Polly.Utils` の中の `Timeout` は、`System.Threading.Timeout` ではなく名前空間 `Polly.Timeout`。CS0234）。
+    /// `global` が false なら、グローバルの名前空間の直下は見ない（名前空間の頭の名前は、そこで本物に当たる）。
+    ///
+    /// 同じ段に同じ名前の型があれば、名前空間より先にそれが見つかる（`namespace Pinyin` の中の型 `Pinyin`）ので、隠されない。
+    /// 型引数のある型（`Foo<T>`）は、名前空間の名前には結び付かない。
+    fn hidden_by_namespace(&self, raw: &str, global: bool) -> bool {
+        if raw.contains('`') {
+            return false;
+        }
+        let name = raw;
+        let lookups = self.lookups();
+        let namespaces = &lookups.namespaces;
+        let types_here = lookups.namespaces_of.get(raw);
+        let current = self.current_namespace.borrow();
+        let mut scope: &str = &current;
+        loop {
+            if scope.is_empty() && !global {
+                return false;
+            }
+            let candidate = if scope.is_empty() { name.to_string() } else { format!("{scope}.{name}") };
+            if namespaces.contains(&candidate) {
+                return true;
+            }
+            if types_here.is_some_and(|set| set.contains(scope)) {
+                return false;
+            }
+            if scope.is_empty() {
+                return false;
+            }
+            scope = scope.rfind('.').map_or("", |at| &scope[..at]);
+        }
+    }
+
     /// 型の型引数の名前（外側の型の分を含む、宣言の順）。
     pub fn type_generics(&self, type_row: u32) -> Vec<String> {
-        self.md.generic_params(type_row << 1).into_iter().map(ident).collect()
+        distinct(self.md.generic_params(type_row << 1).into_iter().map(ident).collect())
     }
 
     /// メソッドの型引数の名前。
     pub fn method_generics(&self, method_row: u32) -> Vec<String> {
-        self.md.generic_params(method_row << 1 | 1).into_iter().map(ident).collect()
+        distinct(self.md.generic_params(method_row << 1 | 1).into_iter().map(ident).collect())
+    }
+
+    /// 拡張メソッドを `x.M()` の形で書くとき、宣言している型の名前空間を `using` に入れる（型の名前は書かないので、名前の側
+    /// では入らない）。
+    pub fn use_extension_namespace(&self, method: u32) {
+        let Some(owner) = self.method_owner(self.generic_method(method)) else { return };
+        let row = owner & 0x00FF_FFFF;
+        let namespace = match (owner >> 24) as usize {
+            TYPE_DEF => self.md.string(self.md.cell(TYPE_DEF, row, 2)),
+            TYPE_REF => self.md.string(self.md.cell(TYPE_REF, row, 2)),
+            _ => return,
+        };
+        self.use_namespace(namespace);
     }
 
     /// 型の名前。
@@ -288,9 +556,14 @@ impl<'a> Names<'a> {
             Ty::R8 => "double".into(),
             Ty::String => "string".into(),
             Ty::Object => "object".into(),
-            Ty::IntPtr => "IntPtr".into(),
-            Ty::UIntPtr => "UIntPtr".into(),
-            Ty::TypedReference => "TypedReference".into(),
+            Ty::IntPtr | Ty::UIntPtr | Ty::TypedReference => {
+                self.use_namespace("System");
+                match ty {
+                    Ty::IntPtr => "IntPtr".into(),
+                    Ty::UIntPtr => "UIntPtr".into(),
+                    _ => "TypedReference".into(),
+                }
+            }
             Ty::Named { token, .. } => self.type_token(*token, &[], g),
             Ty::Generic { token, arguments, .. } => {
                 let arguments: Vec<String> = arguments.iter().map(|a| self.ty(a, g)).collect();
@@ -299,7 +572,8 @@ impl<'a> Names<'a> {
                 }
                 self.type_token(*token, &arguments, g)
             }
-            Ty::Var(i) => g.types.get(*i as usize).cloned().unwrap_or_else(|| format!("!{i}")),
+            // 型引数の数を超えるものは、表示用のクラスのフィールドの型（外の型の型引数に、メソッドの型引数が続く）。
+            Ty::Var(i) => g.types.get(*i as usize).or_else(|| g.methods.get((*i as usize).checked_sub(g.types.len())?)).cloned().unwrap_or_else(|| format!("!{i}")),
             Ty::MVar(i) => g.methods.get(*i as usize).cloned().unwrap_or_else(|| format!("!!{i}")),
             Ty::SzArray(element) => format!("{}[]", self.ty(element, g)),
             Ty::Array { element, rank } => format!("{}[{}]", self.ty(element, g), ",".repeat(rank.saturating_sub(1) as usize)),
@@ -317,12 +591,17 @@ impl<'a> Names<'a> {
 
     /// `System.Nullable<T>` か。構築された `Nullable<int>`（TypeSpec）も含む。
     pub fn is_nullable_type(&self, token: u32) -> bool {
+        self.is_system_generic(token, "Nullable`1")
+    }
+
+    /// `System.<name>`（`Nullable`1`、`Span`1` など）か。構築された型（TypeSpec）は、元の型で見る。
+    pub fn is_system_generic(&self, token: u32, name: &str) -> bool {
         let row = token & 0x00FF_FFFF;
         match (token >> 24) as usize {
-            TYPE_REF => self.md.string(self.md.cell(TYPE_REF, row, 2)) == "System" && self.md.string(self.md.cell(TYPE_REF, row, 1)) == "Nullable`1",
-            TYPE_DEF => self.md.string(self.md.cell(TYPE_DEF, row, 2)) == "System" && self.md.string(self.md.cell(TYPE_DEF, row, 1)) == "Nullable`1",
+            TYPE_REF => self.md.string(self.md.cell(TYPE_REF, row, 2)) == "System" && self.md.string(self.md.cell(TYPE_REF, row, 1)) == name,
+            TYPE_DEF => self.md.string(self.md.cell(TYPE_DEF, row, 2)) == "System" && self.md.string(self.md.cell(TYPE_DEF, row, 1)) == name,
             TYPE_SPEC => match self.md.blob(self.md.cell(TYPE_SPEC, row, 0)).and_then(sig::type_spec) {
-                Ok(Ty::Generic { token, .. }) => self.is_nullable_type(token),
+                Ok(Ty::Generic { token, .. }) => self.is_system_generic(token, name),
                 _ => false,
             },
             _ => false,
@@ -459,10 +738,30 @@ impl<'a> Names<'a> {
             let count = self.md.type_parameter_count(row);
             // 外側の型もジェネリックな入れ子の型（`Outer<>.Inner<>`）は、型引数のまま書く。
             let outer_generic = self.md.enclosing_type(row).is_some_and(|outer| self.md.type_parameter_count(outer) > 0);
-            if count > 0 && !outer_generic {
-                let name = self.type_token(token, &[], generics);
-                let base = name.split('<').next().unwrap_or(&name);
-                return format!("{base}<{}>", ",".repeat(count - 1));
+            if count > 0 || outer_generic {
+                // 型引数の並びを、数だけ残して空にする（`Outer<A>.Inner<B, C>` → `Outer<>.Inner<,>`）。
+                let mut open = String::new();
+                let mut depth = 0usize;
+                for c in self.type_token(token, &[], generics).chars() {
+                    match c {
+                        '<' => {
+                            depth += 1;
+                            if depth == 1 {
+                                open.push(c);
+                            }
+                        }
+                        '>' => {
+                            depth = depth.saturating_sub(1);
+                            if depth == 0 {
+                                open.push(c);
+                            }
+                        }
+                        ',' if depth == 1 => open.push(c),
+                        _ if depth == 0 => open.push(c),
+                        _ => {}
+                    }
+                }
+                return open;
             }
         }
         self.type_token(token, &[], generics)
@@ -491,7 +790,11 @@ impl<'a> Names<'a> {
                 let type_row = self.owner_type_row(token)?;
                 let rows = self.md.method_rows_named(type_row, self.md.string(self.md.cell(MEMBER_REF, row, 1)));
                 // 同じ名前が 2 つ以上（多重定義）なら、どれか決めない。
-                if rows.len() == 1 { rows.first().copied() } else { None }
+                if rows.len() == 1 {
+                    rows.first().copied()
+                } else {
+                    None
+                }
             }
             _ => None,
         }
@@ -539,8 +842,7 @@ impl<'a> Names<'a> {
             METHOD_DEF => self.lookups().event_accessors.contains(&row),
             MEMBER_REF => {
                 let name = self.md.string(self.md.cell(MEMBER_REF, row, 1));
-                (name.starts_with("add_") || name.starts_with("remove_"))
-                    && self.method_sig(token).is_some_and(|s| s.ret.is_void() && matches!(s.params.as_slice(), [Ty::Named { value_type: false, .. } | Ty::Generic { value_type: false, .. }]))
+                (name.starts_with("add_") || name.starts_with("remove_")) && self.method_sig(token).is_some_and(|s| s.ret.is_void() && matches!(s.params.as_slice(), [Ty::Named { value_type: false, .. } | Ty::Generic { value_type: false, .. }]))
             }
             _ => false,
         }
@@ -599,6 +901,9 @@ impl<'a> Names<'a> {
             return true;
         }
         let row = token & 0x00FF_FFFF;
+        if (token >> 24) as usize == TYPE_REF {
+            return self.external_path(token).zip(self.references).and_then(|((a, n, t), references)| references.is_disposable(&a, &n, &t)).unwrap_or(false);
+        }
         if (token >> 24) as usize != TYPE_DEF || row == 0 {
             return false;
         }
@@ -628,10 +933,105 @@ impl<'a> Names<'a> {
 
     /// このモジュールのメソッドが、拡張メソッドか（`this` の印が付いている）。
     pub fn is_extension_method(&self, token: u32) -> bool {
-        if (token >> 24) as usize != METHOD_DEF {
-            return false;
+        let row = token & 0x00FF_FFFF;
+        match (token >> 24) as usize {
+            METHOD_DEF => self.md.method_shape(row).is_some_and(|shape| shape.is_extension),
+            // ほかのアセンブリのメソッド（`Enumerable.ToArray`）は、参照先のメタデータの印で見る。
+            MEMBER_REF => {
+                let name = self.md.string(self.md.cell(MEMBER_REF, row, 1));
+                let (Some(references), Some(owner), Some(sig)) = (self.references, self.method_owner(token), self.method_sig(token)) else { return false };
+                self.external_type(owner).and_then(|(assembly, namespace, ty)| references.is_extension_method(assembly, namespace, ty, name, sig.params.len())).unwrap_or(false)
+            }
+            METHOD_SPEC => {
+                let method = self.md.cell(METHOD_SPEC, row, 0);
+                let table = if method & 1 == 0 { METHOD_DEF } else { MEMBER_REF };
+                self.is_extension_method((table as u32) << 24 | method >> 1)
+            }
+            _ => false,
         }
-        self.md.method_shape(token & 0x00FF_FFFF).is_some_and(|shape| shape.is_extension)
+    }
+
+    /// record の `x.<Clone>$()` か（`x with { … }` と書ける）。
+    pub fn is_record_clone(&self, expr: &super::ast::Expr) -> bool {
+        let super::ast::Expr::Call { method, target: Some(_), args, .. } = expr else { return false };
+        args.is_empty() && self.method_ref(*method, &Default::default()).is_some_and(|m| m.name == "<Clone>$")
+    }
+
+    /// init だけの setter か（戻り値に `modreq(IsExternalInit)`）。
+    pub fn is_init_only(&self, token: u32) -> bool {
+        let Some(sig) = self.method_sig(token) else { return false };
+        let Ty::Modified { modifier, .. } = &sig.ret else { return false };
+        let row = modifier & 0x00FF_FFFF;
+        let name = match (modifier >> 24) as usize {
+            TYPE_REF => self.md.string(self.md.cell(TYPE_REF, row, 1)),
+            TYPE_DEF => self.md.string(self.md.cell(TYPE_DEF, row, 1)),
+            _ => return false,
+        };
+        name == "IsExternalInit"
+    }
+
+    /// MethodSpec なら、その中のメソッドのトークン。ほかはそのまま。
+    pub fn generic_method(&self, token: u32) -> u32 {
+        if (token >> 24) as usize != METHOD_SPEC {
+            return token;
+        }
+        let method = self.md.cell(METHOD_SPEC, token & 0x00FF_FFFF, 0);
+        let table = if method & 1 == 0 { METHOD_DEF } else { MEMBER_REF };
+        (table as u32) << 24 | method >> 1
+    }
+
+    /// 仮想メソッドか。ほかのアセンブリのメソッドは参照先のメタデータで見る（読めないか、多重定義で割れるなら `None`）。
+    pub fn is_virtual_method(&self, token: u32) -> Option<bool> {
+        const VIRTUAL: u32 = 0x40;
+        let token = self.generic_method(token);
+        let row = token & 0x00FF_FFFF;
+        if (token >> 24) as usize == METHOD_DEF {
+            return Some(self.md.cell(METHOD_DEF, row, 2) & VIRTUAL != 0);
+        }
+        let name = self.md.string(self.md.cell(MEMBER_REF, row, 1));
+        if let Some(owner) = self.owner_type_row(token) {
+            let mut answers = self.md.method_rows_named(owner, name).into_iter().map(|m| self.md.cell(METHOD_DEF, m, 2) & VIRTUAL != 0);
+            let first = answers.next()?;
+            return answers.all(|a| a == first).then_some(first);
+        }
+        let (assembly, namespace, ty) = self.external_type(self.method_owner(token)?)?;
+        self.references?.is_virtual_method(assembly, namespace, ty, name, self.method_sig(token)?.params.len())
+    }
+
+    /// 型 `type_row` が、`token` と同じ名前で引数の数も同じインスタンスメソッドを宣言しているか。
+    pub fn declares_same_shape(&self, type_row: u32, token: u32) -> bool {
+        const STATIC: u32 = 0x10;
+        let token = self.generic_method(token);
+        let row = token & 0x00FF_FFFF;
+        let name = match (token >> 24) as usize {
+            METHOD_DEF => self.md.string(self.md.cell(METHOD_DEF, row, 3)),
+            MEMBER_REF => self.md.string(self.md.cell(MEMBER_REF, row, 1)),
+            _ => return false,
+        };
+        let Some(count) = self.method_sig(token).map(|s| s.params.len()) else { return false };
+        self.md.method_rows_named(type_row, name).into_iter().any(|m| self.md.cell(METHOD_DEF, m, 2) & STATIC == 0 && self.method_def_sig(m).is_some_and(|s| s.params.len() == count))
+    }
+
+    /// 型のトークンが TypeSpec の多次元の配列（`T[,]`）なら、要素の型と次元の数。
+    pub fn multidimensional_array(&self, token: u32) -> Option<(Ty, u32)> {
+        if (token >> 24) as usize != TYPE_SPEC {
+            return None;
+        }
+        match self.md.blob(self.md.cell(TYPE_SPEC, token & 0x00FF_FFFF, 0)).ok().and_then(|blob| sig::type_spec(blob).ok())? {
+            Ty::Array { element, rank } => Some((*element, rank)),
+            _ => None,
+        }
+    }
+
+    /// ほかのアセンブリの列挙型（TypeRef）の、値の型と、書くときの名前。参照先が見つからないか、列挙型でなければ `None`。
+    pub fn external_enum(&self, token: u32) -> Option<(Ty, String)> {
+        if (token >> 24) as usize != TYPE_REF {
+            return None;
+        }
+        let (assembly, namespace, name) = self.external_type(token)?;
+        let signature = self.references?.enum_value_signature(assembly, namespace, name)?;
+        let underlying = sig::field(&signature).ok()?;
+        Some((underlying, self.type_token(token, &[], &Generics::default())))
     }
 
     /// メソッドを宣言している型のトークン（TypeDef、TypeRef、TypeSpec）。`new` の式の型に使う。
@@ -649,6 +1049,113 @@ impl<'a> Names<'a> {
                 };
                 Some((table as u32) << 24 | parent >> 3)
             }
+            _ => None,
+        }
+    }
+
+    /// 型（TypeDef、TypeRef、TypeSpec のトークン）がインターフェイスか。ほかのアセンブリの型は、参照先のメタデータで見る
+    /// （見つからなければ `None`）。
+    pub fn is_interface(&self, token: u32) -> Option<bool> {
+        const INTERFACE: u32 = 0x20;
+        let row = token & 0x00FF_FFFF;
+        match (token >> 24) as usize {
+            TYPE_DEF => Some(self.md.cell(TYPE_DEF, row, 0) & INTERFACE != 0),
+            TYPE_REF => {
+                let (assembly, namespace, name) = self.external_path(token)?;
+                let flags = self.references?.type_attributes(&assembly, &namespace, &name)?;
+                Some(flags & INTERFACE != 0)
+            }
+            TYPE_SPEC => match self.md.blob(self.md.cell(TYPE_SPEC, row, 0)).ok().and_then(|blob| sig::type_spec(blob).ok())? {
+                Ty::Generic { token, .. } | Ty::Named { token, .. } => self.is_interface(token),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// 型のトークンが値型か。分からなければ `None`。
+    pub fn is_value_type_token(&self, token: u32) -> Option<bool> {
+        let row = token & 0x00FF_FFFF;
+        match (token >> 24) as usize {
+            TYPE_DEF => {
+                let base = self.md.cell(TYPE_DEF, row, 3);
+                if base & 3 != 1 {
+                    return Some(false);
+                }
+                let (namespace, name) = (self.md.string(self.md.cell(TYPE_REF, base >> 2, 2)), self.md.string(self.md.cell(TYPE_REF, base >> 2, 1)));
+                Some(namespace == "System" && matches!(name, "ValueType" | "Enum"))
+            }
+            TYPE_REF => {
+                let (assembly, namespace, name) = self.external_path(token)?;
+                self.references?.is_value_type(&assembly, &namespace, &name)
+            }
+            TYPE_SPEC => match self.md.blob(self.md.cell(TYPE_SPEC, row, 0)).ok().and_then(|blob| sig::type_spec(blob).ok())? {
+                Ty::Generic { value_type, .. } | Ty::Named { value_type, .. } => Some(value_type),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// 宣言している型の名前が、2 つ以上のアセンブリで定義されている拡張メソッドか（型の名前で書けない。CS0433）。
+    pub fn needs_extension_form(&self, method: u32) -> bool {
+        let Some((_, namespace, name)) = self.method_owner(self.generic_method(method)).and_then(|owner| self.external_type(owner)) else { return false };
+        let Some(references) = self.references else { return false };
+        self.duplicated.get_or_init(|| references.duplicated_types(self.md)).contains(&(namespace.to_string(), name.to_string())) && self.is_extension_method(method)
+    }
+
+    /// 型 `token` が、名前が `method` の呼べるメソッドを、自分で宣言しているか（基底の型は見ない）。分からなければ `None`。
+    pub fn declares_method(&self, token: u32, method: &str, params: &[Ty]) -> Option<bool> {
+        const PUBLIC: u32 = 6;
+        match (token >> 24) as usize {
+            TYPE_DEF => Some(self.md.method_rows_named(token & 0x00FF_FFFF, method).into_iter().any(|m| {
+                // `CompareTo(Unit)` があっても、`IComparable.CompareTo(object)` は明示的な実装のことがある。
+                let takes_object = params.iter().any(|p| *p.unmodified() == Ty::Object);
+                self.md.cell(METHOD_DEF, m, 2) & 0x7 == PUBLIC && (!takes_object || self.method_def_sig(m).is_some_and(|s| s.params == params))
+            })),
+            TYPE_REF => {
+                let (assembly, namespace, name) = self.external_path(token)?;
+                self.references?.declares_method(&assembly, &namespace, &name, method, params.iter().any(|p| *p.unmodified() == Ty::Object).then_some(params))
+            }
+            _ => None,
+        }
+    }
+
+    /// `external_type` と同じで、入れ子の型（`Dictionary`2/Enumerator`）も。
+    fn external_path(&self, token: u32) -> Option<(String, String, String)> {
+        if (token >> 24) as usize == TYPE_REF {
+            let row = token & 0x00FF_FFFF;
+            let scope = self.md.cell(TYPE_REF, row, 0);
+            if scope & 3 == 3 {
+                let (assembly, namespace, outer) = self.external_path((TYPE_REF as u32) << 24 | scope >> 2)?;
+                return Some((assembly, namespace, format!("{outer}/{}", self.md.string(self.md.cell(TYPE_REF, row, 1)))));
+            }
+        }
+        self.external_type(token).map(|(a, n, t)| (a.to_string(), n.to_string(), t.to_string()))
+    }
+
+    /// ほかのアセンブリの型 `owner`（TypeRef、TypeSpec）の、名前が `method` で引数が `count` 個の、呼べるメソッドの数。
+    pub fn external_overloads(&self, owner: u32, method: &str, count: usize) -> Option<usize> {
+        let (assembly, namespace, name) = self.external_type(owner)?;
+        self.references?.overload_count(assembly, namespace, name, method, count)
+    }
+
+    /// ほかのアセンブリの、入れ子でない型（TypeRef。TypeSpec はジェネリックな型の元）の、アセンブリの単純名、名前空間、名前。
+    fn external_type(&self, token: u32) -> Option<(&str, &str, &str)> {
+        let row = token & 0x00FF_FFFF;
+        match (token >> 24) as usize {
+            TYPE_REF => {
+                // ResolutionScope の下位 2 ビットが 2 なら AssemblyRef（入れ子でない型）。
+                let scope = self.md.cell(TYPE_REF, row, 0);
+                if scope & 3 != 2 {
+                    return None;
+                }
+                Some((self.md.string(self.md.cell(0x23, scope >> 2, 6)), self.md.string(self.md.cell(TYPE_REF, row, 2)), self.md.string(self.md.cell(TYPE_REF, row, 1))))
+            }
+            TYPE_SPEC => match self.md.blob(self.md.cell(TYPE_SPEC, row, 0)).ok().and_then(|blob| sig::type_spec(blob).ok())? {
+                Ty::Generic { token, .. } if token >> 24 == TYPE_REF as u32 => self.external_type(token),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -724,6 +1231,154 @@ impl<'a> Names<'a> {
         }
     }
 
+    /// フィールドのトークン（FieldDef、自分のアセンブリの型の MemberRef）の FieldDef の行。
+    pub fn field_definition(&self, token: u32) -> Option<u32> {
+        let row = token & 0x00FF_FFFF;
+        match (token >> 24) as usize {
+            FIELD => Some(row),
+            MEMBER_REF => {
+                let name = self.md.string(self.md.cell(MEMBER_REF, row, 1));
+                let owner = self.owner_type_row(token)?;
+                self.md.child_rows(TYPE_DEF, owner, 4, FIELD).find(|&f| self.md.string(self.md.cell(FIELD, f, 1)) == name)
+            }
+            _ => None,
+        }
+    }
+
+    /// `readonly` のフィールドか（自分のアセンブリのものだけ）。
+    pub fn is_readonly_field(&self, token: u32) -> bool {
+        const INIT_ONLY: u32 = 0x20;
+        self.field_definition(token).is_some_and(|row| self.md.cell(FIELD, row, 0) & INIT_ONLY != 0)
+    }
+
+    /// 匿名型か。
+    pub fn is_anonymous_type(&self, token: u32) -> bool {
+        let row = token & 0x00FF_FFFF;
+        match (token >> 24) as usize {
+            TYPE_DEF => self.md.string(self.md.cell(TYPE_DEF, row, 1)).starts_with("<>f__AnonymousType"),
+            TYPE_SPEC => match self.md.blob(self.md.cell(TYPE_SPEC, row, 0)).ok().and_then(|blob| sig::type_spec(blob).ok()) {
+                Some(Ty::Generic { token, .. }) => self.is_anonymous_type(token),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// ほかのアセンブリのメソッドの、`ref readonly` の引数の位置。
+    pub fn location_parameters(&self, token: u32) -> Vec<usize> {
+        let token = self.generic_method(token);
+        if (token >> 24) as usize != MEMBER_REF {
+            return Vec::new();
+        }
+        let found = || {
+            let (assembly, namespace, ty) = self.external_type(self.method_owner(token)?)?;
+            let name = self.md.string(self.md.cell(MEMBER_REF, token & 0x00FF_FFFF, 1));
+            Some(self.references?.location_parameters(assembly, namespace, ty, name, self.method_sig(token)?.params.len()))
+        };
+        found().unwrap_or_default()
+    }
+
+    /// 参照先に `Unsafe.NullRef<T>()` があるか（.NET 5 以降）。
+    pub fn has_null_ref(&self) -> bool {
+        self.references.is_some_and(|references| references.overload_count("System.Runtime", "System.Runtime.CompilerServices", "Unsafe", "NullRef", 0).is_some_and(|n| n > 0))
+            && (1..=self.md.rows(0x23)).any(|row| self.md.string(self.md.cell(0x23, row, 6)) == "System.Runtime")
+    }
+
+    /// 参照先のメソッドの引数の印を、メタデータで確かめられるか（推測しなくてよいか）。
+    pub fn knows_parameters(&self, token: u32) -> bool {
+        let token = self.generic_method(token);
+        self.method_definition(token).is_some() || self.external_parameters(token, false).is_some()
+    }
+
+    /// ほかのアセンブリのメソッド（MemberRef）の、`out`（`is_in` なら `in`）の引数の位置。参照先が読めなければ `None`。
+    fn external_parameters(&self, token: u32, is_in: bool) -> Option<Vec<usize>> {
+        if (token >> 24) as usize != MEMBER_REF {
+            return None;
+        }
+        let (references, owner, sig) = (self.references?, self.method_owner(token)?, self.method_sig(token)?);
+        let by_ref: Vec<usize> = sig.params.iter().enumerate().filter(|(_, t)| matches!(t.unmodified(), Ty::ByRef(_))).map(|(i, _)| i).collect();
+        let name = self.md.string(self.md.cell(MEMBER_REF, token & 0x00FF_FFFF, 1));
+        let (assembly, namespace, ty) = self.external_type(owner)?;
+        if is_in {
+            references.in_parameters(assembly, namespace, ty, name, sig.params.len(), &by_ref)
+        } else {
+            references.out_parameters(assembly, namespace, ty, name, sig.params.len(), &by_ref)
+        }
+    }
+
+    /// 呼び先と同じ名前で引数の数も同じメソッドの中に、`position` の引数が別の組み込みの型のものがあるか（整数の定数を渡すと、
+    /// C# では別のほうに決まりうる。`Vector128.Create(ushort)` と `Create(int)`）。
+    pub fn overloaded_at(&self, token: u32, position: usize) -> bool {
+        let token = self.generic_method(token);
+        let Some(sig) = self.method_sig(token) else { return false };
+        let Some(own) = sig.params.get(position).map(|t| t.unmodified().clone()) else { return false };
+        let name = match (token >> 24) as usize {
+            METHOD_DEF => self.md.string(self.md.cell(METHOD_DEF, token & 0x00FF_FFFF, 3)),
+            MEMBER_REF => self.md.string(self.md.cell(MEMBER_REF, token & 0x00FF_FFFF, 1)),
+            _ => return false,
+        };
+        let differs = |other: &MethodSig| other.params.len() == sig.params.len() && other.params[position].unmodified() != &own;
+        if let Some(owner) = self.owner_type_row(token) {
+            return self.md.method_rows_named(owner, name).into_iter().filter_map(|m| self.method_def_sig(m)).any(|other| differs(&other));
+        }
+        let Some((assembly, namespace, ty)) = self.method_owner(token).and_then(|owner| self.external_type(owner)) else { return false };
+        self.references.is_some_and(|references| references.method_signatures(assembly, namespace, ty, name).iter().filter_map(|blob| sig::method(blob).ok()).any(|other| differs(&other)))
+    }
+
+    /// 呼び先と同じ名前で引数の数も同じメソッドの中に、`position` の引数が、引数の数が同じで型の違うデリゲート（`Func` / `Action`）の
+    /// ものがあるか。ラムダの引数の型を書かないと、どちらにも決まりうる（CS0121）。自分のアセンブリのメソッドだけを見る。
+    pub fn lambda_overloaded_at(&self, token: u32, position: usize) -> bool {
+        let token = self.generic_method(token);
+        let Some(sig) = self.method_sig(token) else { return false };
+        let name = match (token >> 24) as usize {
+            METHOD_DEF => self.md.string(self.md.cell(METHOD_DEF, token & 0x00FF_FFFF, 3)),
+            MEMBER_REF => self.md.string(self.md.cell(MEMBER_REF, token & 0x00FF_FFFF, 1)),
+            _ => return false,
+        };
+        // デリゲートの引数の型。
+        fn inputs(md: &Metadata, ty: &Ty) -> Option<Vec<Ty>> {
+            match ty.unmodified() {
+                Ty::Generic { token, arguments, .. } => {
+                    let table = (token >> 24) as usize;
+                    match md.string(md.cell(table, token & 0x00FF_FFFF, 1)) {
+                        raw if raw.starts_with("Func`") => Some(arguments[..arguments.len().saturating_sub(1)].to_vec()),
+                        raw if raw.starts_with("Action`") => Some(arguments.clone()),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        }
+        let count = sig.params.len();
+        let Some(own) = sig.params.get(position).and_then(|t| inputs(self.md, t)) else { return false };
+        let candidates = |md: &Metadata, sigs: Vec<MethodSig>| -> Vec<Vec<Ty>> { sigs.iter().filter(|s| s.params.len() == count).filter_map(|s| inputs(md, s.params.get(position)?)).filter(|o| o.len() == own.len()).collect() };
+        if let Some(owner) = self.owner_type_row(token) {
+            let sigs = self.md.method_rows_named(owner, name).into_iter().filter_map(|m| self.method_def_sig(m)).collect();
+            return candidates(self.md, sigs).iter().any(|o| *o != own);
+        }
+        // ほかのアセンブリのメソッドは、型のトークンがそのメタデータのものなので、候補どうしを比べる。
+        let Some((assembly, namespace, ty)) = self.method_owner(token).and_then(|owner| self.external_type(owner)) else { return false };
+        let Some((other, blobs)) = self.references.and_then(|references| references.method_blobs(assembly, namespace, ty, name)) else { return false };
+        let found = candidates(&other, blobs.iter().filter_map(|blob| sig::method(blob).ok()).collect());
+        found.windows(2).any(|pair| pair[0] != pair[1])
+    }
+
+    /// 自分のアセンブリのメソッドの、`in` の引数の位置（読み取り専用のフィールドは `ref` では渡せない。CS0192）。
+    pub fn in_parameters(&self, token: u32) -> Vec<usize> {
+        let token = self.generic_method(token);
+        // 自分のアセンブリのジェネリックな型の多重定義は、シグネチャで選ぶ。
+        let overload = || {
+            let (owner, sig) = (self.owner_type_row(token)?, self.method_sig(token)?);
+            let name = self.md.string(self.md.cell(MEMBER_REF, token & 0x00FF_FFFF, 1));
+            self.md.method_rows_named(owner, name).into_iter().find(|&m| self.method_def_sig(m).is_some_and(|s| s.params == sig.params))
+        };
+        let row = match self.method_definition(token).or_else(|| if (token >> 24) as usize == MEMBER_REF { overload() } else { None }) {
+            Some(row) => row,
+            None => return self.external_parameters(token, true).unwrap_or_default(),
+        };
+        self.method_def_sig(row).map_or(Vec::new(), |sig| self.parameters(row, &sig).iter().enumerate().filter(|(_, p)| p.is_in).map(|(i, _)| i).collect())
+    }
+
     /// メソッドの `out` の引数の位置（0 始まり）。MethodDef は Param の印から。ほかのアセンブリのメソッド（MemberRef）は
     /// 印が読めないので、`TryXxx` の最後の ByRef の引数を `out` とみなす（`int.TryParse(s, out n)` など）。
     pub fn out_parameters(&self, token: u32) -> Vec<usize> {
@@ -735,6 +1390,25 @@ impl<'a> Names<'a> {
             },
             MEMBER_REF => {
                 let name = self.md.string(self.md.cell(MEMBER_REF, row, 1));
+                // 自分のアセンブリのジェネリックな型のメソッド（`Maybe<T>.MatchJust(out T)`）は、定義の印を使う。
+                if let Some(owner) = self.owner_type_row(token) {
+                    let sig = self.method_sig(token);
+                    return self
+                        .md
+                        .method_rows_named(owner, name)
+                        .into_iter()
+                        .find(|&m| self.method_def_sig(m).as_ref().zip(sig.as_ref()).is_some_and(|(a, b)| a.params == b.params))
+                        .map(|m| self.out_parameters((METHOD_DEF as u32) << 24 | m))
+                        .unwrap_or_default();
+                }
+                // 参照先のメタデータが読めれば、Param の印をそのまま使う（`TryPickT0(out a, out b)` のように out が 2 つ以上
+                // のものも）。
+                if let (Some(references), Some(owner), Some(sig)) = (self.references, self.method_owner(token), self.method_sig(token)) {
+                    let by_ref: Vec<usize> = sig.params.iter().enumerate().filter(|(_, t)| matches!(t.unmodified(), Ty::ByRef(_))).map(|(i, _)| i).collect();
+                    if let Some(found) = self.external_type(owner).and_then(|(assembly, namespace, ty)| references.out_parameters(assembly, namespace, ty, name, sig.params.len(), &by_ref)) {
+                        return found;
+                    }
+                }
                 match self.method_sig(token) {
                     Some(sig) if name.starts_with("Try") && sig.params.last().is_some_and(|t| matches!(t.unmodified(), Ty::ByRef(_))) => vec![sig.params.len() - 1],
                     _ => Vec::new(),

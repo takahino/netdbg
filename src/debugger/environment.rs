@@ -75,10 +75,7 @@ pub fn from_appsettings(json_text: &str, file: &str) -> Vec<ConnectionString> {
         serde_json::from_str(&without_comments).ok()
     });
     let Some(Value::Object(strings)) = parsed.and_then(|p| p.get("ConnectionStrings").cloned()) else { return Vec::new() };
-    strings
-        .into_iter()
-        .filter_map(|(name, value)| Some(ConnectionString { name, value: mask_secrets(value.as_str()?), provider: None, file: file.to_string() }))
-        .collect()
+    strings.into_iter().filter_map(|(name, value)| Some(ConnectionString { name, value: mask_secrets(value.as_str()?), provider: None, file: file.to_string() })).collect()
 }
 
 fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {

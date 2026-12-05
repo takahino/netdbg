@@ -4,8 +4,8 @@
 //! 指定が無いが、x86 のバイナリは stdcall なので `extern "system"` で宣言する（docs/DECISIONS.md D-009）。
 
 use crate::com::{ComPtr, HRESULT};
-use crate::events::{post, Input};
 use crate::debugger::libraries::library_provider;
+use crate::events::{post, Input};
 use crate::win32::*;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
@@ -71,18 +71,25 @@ fn watch_exit(process_id: u32) {
     });
 }
 
+/// このエンジンのビット数の dbgshim。`dbgshim-x86.dll` か `dbgshim-x64.dll` が exe の隣にあればそれ、無ければ `dbgshim.dll`。
+pub fn dbgshim_beside(exe: &std::path::Path) -> std::path::PathBuf {
+    let bits = if cfg!(target_pointer_width = "64") { "x64" } else { "x86" };
+    let named = exe.with_file_name(format!("dbgshim-{bits}.dll"));
+    if named.is_file() {
+        named
+    } else {
+        exe.with_file_name("dbgshim.dll")
+    }
+}
+
 impl Dbgshim {
-    /// エンジンの exe の隣の dbgshim.dll を読み込む。
+    /// エンジンの exe の隣の dbgshim を読み込む。`dbgshim-x86.dll` / `dbgshim-x64.dll` があればそちら、無ければ `dbgshim.dll`。
     pub fn load() -> Result<Dbgshim, String> {
         let exe = std::env::current_exe().map_err(|e| tr!("Cannot tell where this executable is: {error}", error = e))?;
-        let path = exe.with_file_name("dbgshim.dll");
+        let path = dbgshim_beside(&exe);
         let module = unsafe { LoadLibraryW(wide(&path.to_string_lossy()).as_ptr()) };
         if module.is_null() {
-            return Err(tr!(
-                "Cannot load dbgshim.dll: {path} (Win32 error {code}). Put a dbgshim.dll of the engine's bitness next to the exe (build.ps1 places it).",
-                path = path.display(),
-                code = unsafe { GetLastError() }
-            ));
+            return Err(tr!("Cannot load dbgshim.dll: {path} (Win32 error {code}). Put a dbgshim.dll of the engine's bitness next to the exe (build.ps1 places it).", path = path.display(), code = unsafe { GetLastError() }));
         }
         let find = |name: &'static str| -> Result<*mut c_void, String> {
             let symbol = format!("{name}\0");
@@ -118,9 +125,7 @@ impl Dbgshim {
         let cwd_wide = cwd.map(wide);
         let (mut process_id, mut resume_handle) = (0u32, null_mut());
         unsafe {
-            let created = with_environment(environment, || {
-                (self.create_process_for_launch)(command.as_mut_ptr(), 1, null_mut(), cwd_wide.as_ref().map_or(null(), |c| c.as_ptr()), &mut process_id, &mut resume_handle)
-            });
+            let created = with_environment(environment, || (self.create_process_for_launch)(command.as_mut_ptr(), 1, null_mut(), cwd_wide.as_ref().map_or(null(), |c| c.as_ptr()), &mut process_id, &mut resume_handle));
             created.ok().map_err(|hr| tr!("Cannot launch the target ({code}): {command}. Check program and cwd.", code = hr, command = command_line))?;
 
             let mut registration = null_mut();
@@ -149,5 +154,26 @@ impl Dbgshim {
             unsafe { (self.unregister_for_runtime_startup)(launched.registration) };
             launched.registration = null_mut();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dbgshim_beside;
+
+    #[test]
+    fn dbgshim_uses_the_bitness_name_when_it_is_there() {
+        let root = std::env::temp_dir().join(format!("netdbg-dbgshim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let exe = root.join("netdbg-x86.exe");
+        std::fs::write(&exe, b"").unwrap();
+        let plain = root.join("dbgshim.dll");
+        let named = root.join(if cfg!(target_pointer_width = "64") { "dbgshim-x64.dll" } else { "dbgshim-x86.dll" });
+        std::fs::write(&plain, b"plain").unwrap();
+        assert_eq!(dbgshim_beside(&exe), plain);
+        std::fs::write(&named, b"named").unwrap();
+        assert_eq!(dbgshim_beside(&exe), named);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

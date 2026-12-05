@@ -111,14 +111,7 @@ pub fn hover_enter(store: Store, expression: String, x: i32, y: i32) {
                     return;
                 }
                 let reference = body["variablesReference"].as_i64().unwrap_or(0);
-                let root = variables::Node {
-                    name: expression,
-                    value: body["result"].as_str().unwrap_or("").to_string(),
-                    type_name: body["type"].as_str().unwrap_or("").to_string(),
-                    reference,
-                    children: None,
-                    expanded: false,
-                };
+                let root = variables::Node { name: expression, value: body["result"].as_str().unwrap_or("").to_string(), type_name: body["type"].as_str().unwrap_or("").to_string(), reference, children: None, expanded: false };
                 store.hover_tree.set(vec![root]);
                 store.hover.set(Some(crate::state::Hover { x, y }));
                 // 中身のあるもの（オブジェクト、配列）は、1 段開いて見せる。

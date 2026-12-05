@@ -29,10 +29,7 @@ fn members_and_indices_nest_from_the_left() {
 #[test]
 fn calls_take_expressions_as_arguments() {
     assert_eq!(parse("form.GetType().FullName"), Ok(*member(Box::new(Expr::Call(member(name("form"), "GetType"), vec![])), "FullName")));
-    assert_eq!(
-        parse("System.Object.ReferenceEquals(a, b.c)"),
-        Ok(Expr::Call(member(member(name("System"), "Object"), "ReferenceEquals"), vec![Expr::Name("a".into()), *member(name("b"), "c")]))
-    );
+    assert_eq!(parse("System.Object.ReferenceEquals(a, b.c)"), Ok(Expr::Call(member(member(name("System"), "Object"), "ReferenceEquals"), vec![Expr::Name("a".into()), *member(name("b"), "c")])));
     assert_eq!(parse("Work(21)"), Ok(Expr::Call(name("Work"), vec![Expr::Int(21)])));
 }
 
@@ -110,10 +107,7 @@ fn the_conditional_operator_is_the_weakest_and_binds_to_the_right() {
     let n = |text: &str| Box::new(Expr::Name(text.into()));
     assert_eq!(parse("a ? b : c"), Ok(Expr::Conditional(n("a"), n("b"), n("c"))));
     assert_eq!(parse("a ? b : c ? d : e"), Ok(Expr::Conditional(n("a"), n("b"), Box::new(Expr::Conditional(n("c"), n("d"), n("e"))))));
-    assert_eq!(
-        parse("a > b ? 1 : 2"),
-        Ok(Expr::Conditional(Box::new(Expr::Binary(BinaryOp::Greater, n("a"), n("b"))), Box::new(Expr::Int(1)), Box::new(Expr::Int(2))))
-    );
+    assert_eq!(parse("a > b ? 1 : 2"), Ok(Expr::Conditional(Box::new(Expr::Binary(BinaryOp::Greater, n("a"), n("b"))), Box::new(Expr::Int(1)), Box::new(Expr::Int(2)))));
     assert!(parse("a ? b").unwrap_err().contains("':'"));
 }
 
@@ -128,15 +122,9 @@ fn null_coalescing_binds_to_the_right_and_is_weaker_than_or() {
 fn a_null_conditional_takes_the_whole_rest_of_the_chain() {
     let receiver = || Box::new(Expr::Receiver);
     // a?.b.c は、a が null なら b も c も評価しない。
-    assert_eq!(
-        parse("a?.b.c"),
-        Ok(Expr::NullConditional(name("a"), Box::new(Expr::Member(Box::new(Expr::Member(receiver(), "b".into())), "c".into()))))
-    );
+    assert_eq!(parse("a?.b.c"), Ok(Expr::NullConditional(name("a"), Box::new(Expr::Member(Box::new(Expr::Member(receiver(), "b".into())), "c".into())))));
     assert_eq!(parse("a?[0]"), Ok(Expr::NullConditional(name("a"), Box::new(Expr::Index(receiver(), vec![Expr::Int(0)])))));
-    assert_eq!(
-        parse("a?.b?.c"),
-        Ok(Expr::NullConditional(name("a"), Box::new(Expr::NullConditional(Box::new(Expr::Member(receiver(), "b".into())), Box::new(Expr::Member(receiver(), "c".into()))))))
-    );
+    assert_eq!(parse("a?.b?.c"), Ok(Expr::NullConditional(name("a"), Box::new(Expr::NullConditional(Box::new(Expr::Member(receiver(), "b".into())), Box::new(Expr::Member(receiver(), "c".into())))))));
     assert_eq!(parse("s?.ToUpper()"), Ok(Expr::NullConditional(name("s"), Box::new(Expr::Call(Box::new(Expr::Member(receiver(), "ToUpper".into())), vec![])))));
 }
 
@@ -212,10 +200,7 @@ fn an_unsupported_construct_is_named_in_the_error() {
         statements.push(Statement::Return(Some(body)));
         Expr::Lambda(vec![(None, "$t".into())], Box::new(Expr::Block(statements)))
     };
-    assert_eq!(
-        parse("from n in xs let m = n select m"),
-        Ok(call(call(n("xs"), "Select", vec![one("n", Expr::Tuple(vec![n("n"), n("n")]))]), "Select", vec![unpacked(vec![("m", item(&["Item2"]))], n("m"))]))
-    );
+    assert_eq!(parse("from n in xs let m = n select m"), Ok(call(call(n("xs"), "Select", vec![one("n", Expr::Tuple(vec![n("n"), n("n")]))]), "Select", vec![unpacked(vec![("m", item(&["Item2"]))], n("m"))])));
     assert_eq!(
         parse("from a in xs from b in ys where a > b select a"),
         Ok(call(
@@ -229,7 +214,9 @@ fn an_unsupported_construct_is_named_in_the_error() {
         ))
     );
     // 3 つ目の変数は、タプルの入れ子（((a, b), c)）。
-    assert!(matches!(parse("from a in xs let b = a let c = b select a + c"), Ok(Expr::Call(_, arguments)) if arguments[0] == unpacked(vec![("a", item(&["Item1", "Item1"])), ("c", item(&["Item2"]))], Expr::Binary(BinaryOp::Add, Box::new(n("a")), Box::new(n("c"))))));
+    assert!(
+        matches!(parse("from a in xs let b = a let c = b select a + c"), Ok(Expr::Call(_, arguments)) if arguments[0] == unpacked(vec![("a", item(&["Item1", "Item1"])), ("c", item(&["Item2"]))], Expr::Binary(BinaryOp::Add, Box::new(n("a")), Box::new(n("c")))))
+    );
     assert!(parse("from n in xs where n is T select n").is_ok(), "クエリの中では、select は変数の名前ではない");
     assert!(parse("from string s in xs select s").is_ok());
     assert_eq!(parse("from n in xs group n by k"), Ok(call(n("xs"), "GroupBy", vec![one("n", n("k"))])));
@@ -447,7 +434,10 @@ fn patterns_combine_and_nest() {
     assert_eq!(parse("(x is int?)"), Ok(Expr::Is(name("x"), Pattern::TypeOrConstant(Some(nullable_int), Box::new(Expr::Null)))));
     assert!(matches!(parse("x is Shade ? a : b"), Ok(Expr::Conditional(..))), "? のあとに式が続けば条件演算子");
     assert_eq!(parse("s is { Length: 5 }"), Ok(Expr::Is(name("s"), Pattern::Recursive { ty: None, positional: None, members: vec![(vec!["Length".into()], constant(5))], designation: None })));
-    assert_eq!(parse("p is Point { X.Y: > 1 } q"), Ok(Expr::Is(name("p"), Pattern::Recursive { ty: Some(ty("Point")), positional: None, members: vec![(vec!["X".into(), "Y".into()], Pattern::Relational(BinaryOp::Greater, int(1)))], designation: Some("q".into()) })));
+    assert_eq!(
+        parse("p is Point { X.Y: > 1 } q"),
+        Ok(Expr::Is(name("p"), Pattern::Recursive { ty: Some(ty("Point")), positional: None, members: vec![(vec!["X".into(), "Y".into()], Pattern::Relational(BinaryOp::Greater, int(1)))], designation: Some("q".into()) }))
+    );
     assert_eq!(parse("t is (7, _)"), Ok(Expr::Is(name("t"), Pattern::Recursive { ty: None, positional: Some(vec![constant(7), Pattern::Discard]), members: vec![], designation: None })));
     assert_eq!(parse("a is (1 or 2)"), Ok(Expr::Is(name("a"), Pattern::Or(Box::new(constant(1)), Box::new(constant(2))))));
     assert_eq!(parse("xs is [1, .., 3]"), Ok(Expr::Is(name("xs"), Pattern::List { items: vec![constant(1), constant(3)], slice: Some(1), designation: None })));
@@ -517,16 +507,19 @@ fn older_and_rarer_forms_are_read() {
     assert_eq!(parse("delegate (int x) { return x + 1; }"), Ok(Expr::Lambda(vec![(Some(ty("System.Int32")), "x".into())], Box::new(Expr::Binary(BinaryOp::Add, name("x"), Box::new(Expr::Int(1)))))));
     assert!(matches!(parse("delegate { }"), Ok(Expr::Lambda(parameters, _)) if parameters.is_empty()));
     assert_eq!(parse("x => { return x; }"), Ok(Expr::Lambda(vec![(None, "x".into())], name("x"))));
-assert_eq!(
-    parse("x => { var y = x * 2; int z = y; z += 1; return z; }"),
-    Ok(Expr::Lambda(vec![(None, "x".into())], Box::new(Expr::Block(vec![
-        Statement::Local(None, vec![("y".into(), Some(Expr::Binary(BinaryOp::Multiply, name("x"), Box::new(Expr::Int(2)))))]),
-        Statement::Local(Some(ty("System.Int32")), vec![("z".into(), Some(Expr::Name("y".into())))]),
-        Statement::Expr(Expr::Assign(name("z"), Assignment::Compound(BinaryOp::Add), Box::new(Expr::Int(1)))),
-        Statement::Return(Some(Expr::Name("z".into()))),
-    ]))))
-);
-assert_eq!(parse("x => throw e"), Ok(Expr::Lambda(vec![(None, "x".into())], Box::new(Expr::Throw(name("e"))))));
+    assert_eq!(
+        parse("x => { var y = x * 2; int z = y; z += 1; return z; }"),
+        Ok(Expr::Lambda(
+            vec![(None, "x".into())],
+            Box::new(Expr::Block(vec![
+                Statement::Local(None, vec![("y".into(), Some(Expr::Binary(BinaryOp::Multiply, name("x"), Box::new(Expr::Int(2)))))]),
+                Statement::Local(Some(ty("System.Int32")), vec![("z".into(), Some(Expr::Name("y".into())))]),
+                Statement::Expr(Expr::Assign(name("z"), Assignment::Compound(BinaryOp::Add), Box::new(Expr::Int(1)))),
+                Statement::Return(Some(Expr::Name("z".into()))),
+            ]))
+        ))
+    );
+    assert_eq!(parse("x => throw e"), Ok(Expr::Lambda(vec![(None, "x".into())], Box::new(Expr::Throw(name("e"))))));
 }
 
 #[test]
@@ -573,10 +566,7 @@ fn reflection_type_names_are_read() {
     let asm = ", System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e";
     assert_eq!(parse_reflection_type("System.Int32"), Some(ty("System.Int32", vec![])));
     assert_eq!(parse_reflection_type("System.Int32[]"), Some(TypeSyntax { array: true, ..ty("System.Int32", vec![]) }));
-    assert_eq!(
-        parse_reflection_type(&format!("System.Linq.IGrouping`2[[System.Int32{asm}],[System.String{asm}]]")),
-        Some(ty("System.Linq.IGrouping", vec![ty("System.Int32", vec![]), ty("System.String", vec![])]))
-    );
+    assert_eq!(parse_reflection_type(&format!("System.Linq.IGrouping`2[[System.Int32{asm}],[System.String{asm}]]")), Some(ty("System.Linq.IGrouping", vec![ty("System.Int32", vec![]), ty("System.String", vec![])])));
     assert_eq!(
         parse_reflection_type(&format!("System.Collections.Generic.List`1[[System.Collections.Generic.KeyValuePair`2[[System.Int32{asm}],[System.String{asm}]]{asm}]]")),
         Some(ty("System.Collections.Generic.List", vec![ty("System.Collections.Generic.KeyValuePair", vec![ty("System.Int32", vec![]), ty("System.String", vec![])])]))
@@ -617,31 +607,31 @@ fn throw_expressions_are_read_only_where_csharp_allows_them() {
     assert_eq!(parse("c ? throw e : a"), Ok(Expr::Conditional(name("c"), Box::new(Expr::Throw(name("e"))), name("a"))));
     assert!(parse("throw e").is_err_and(|e| e.contains("throw 式は")));
     assert!(parse("1 + throw e").is_err_and(|e| e.contains("throw 式は")));
-        assert!(matches!(parse("() => { Run(); }"), Ok(Expr::Lambda(_, body)) if matches!(*body, Expr::Call(..))));
-        assert!(parse("x => { var y = x; return y").is_err());
-        assert_eq!(parse("@operator + @class"), Ok(Expr::Binary(BinaryOp::Add, name("operator"), name("class"))));
-        assert_eq!(parse(r#""💬""#), Ok(Expr::Str("\u{1F4AC}".into())));
-        assert_eq!(parse("Comparer<int>.Default"), Ok(Expr::Member(Box::new(Expr::Generic(name("Comparer"), vec![ty("System.Int32")])), "Default".into())));
-        assert_eq!(parse("a < b.c"), Ok(Expr::Binary(BinaryOp::Less, name("a"), member(name("b"), "c"))));
-    }
+    assert!(matches!(parse("() => { Run(); }"), Ok(Expr::Lambda(_, body)) if matches!(*body, Expr::Call(..))));
+    assert!(parse("x => { var y = x; return y").is_err());
+    assert_eq!(parse("@operator + @class"), Ok(Expr::Binary(BinaryOp::Add, name("operator"), name("class"))));
+    assert_eq!(parse(r#""💬""#), Ok(Expr::Str("\u{1F4AC}".into())));
+    assert_eq!(parse("Comparer<int>.Default"), Ok(Expr::Member(Box::new(Expr::Generic(name("Comparer"), vec![ty("System.Int32")])), "Default".into())));
+    assert_eq!(parse("a < b.c"), Ok(Expr::Binary(BinaryOp::Less, name("a"), member(name("b"), "c"))));
+}
 
-    #[test]
-    fn csharp_14_forms_are_read() {
-        assert_eq!(parse("nameof(List<>)"), Ok(Expr::Str("List".into())));
-        assert_eq!(parse("nameof(Dictionary<,>)"), Ok(Expr::Str("Dictionary".into())));
-        assert!(matches!(parse("holder?.Count = 9"), Ok(Expr::Assign(target, Assignment::Plain, _)) if matches!(*target, Expr::NullConditional(..))));
-        assert!(matches!(parse("holder?.Count += 1"), Ok(Expr::Assign(_, Assignment::Compound(BinaryOp::Add), _))));
-    }
+#[test]
+fn csharp_14_forms_are_read() {
+    assert_eq!(parse("nameof(List<>)"), Ok(Expr::Str("List".into())));
+    assert_eq!(parse("nameof(Dictionary<,>)"), Ok(Expr::Str("Dictionary".into())));
+    assert!(matches!(parse("holder?.Count = 9"), Ok(Expr::Assign(target, Assignment::Plain, _)) if matches!(*target, Expr::NullConditional(..))));
+    assert!(matches!(parse("holder?.Count += 1"), Ok(Expr::Assign(_, Assignment::Compound(BinaryOp::Add), _))));
+}
 
-    #[test]
-    fn target_typed_new_and_collection_expressions_are_read() {
-        assert_eq!(parse("new()"), Ok(Expr::TargetNew { arguments: vec![], initializer: Initializer::None }));
-        assert_eq!(parse("new(1) { X = 2 }"), Ok(Expr::TargetNew { arguments: vec![Expr::Int(1)], initializer: Initializer::Members(vec![("X".into(), Expr::Int(2))]) }));
-        assert_eq!(parse("[1, ..xs]"), Ok(Expr::Collection { arguments: vec![], items: vec![(false, Expr::Int(1)), (true, Expr::Name("xs".into()))] }));
-        assert_eq!(parse("[with(capacity: 4), 1]"), Ok(Expr::Collection { arguments: vec![Expr::Named("capacity".into(), Box::new(Expr::Int(4)))], items: vec![(false, Expr::Int(1))] }));
-        assert_eq!(parse("[]"), Ok(Expr::Collection { arguments: vec![], items: vec![] }));
-        assert_eq!(parse("[with]"), Ok(Expr::Collection { arguments: vec![], items: vec![(false, Expr::Name("with".into()))] }));
-    }
+#[test]
+fn target_typed_new_and_collection_expressions_are_read() {
+    assert_eq!(parse("new()"), Ok(Expr::TargetNew { arguments: vec![], initializer: Initializer::None }));
+    assert_eq!(parse("new(1) { X = 2 }"), Ok(Expr::TargetNew { arguments: vec![Expr::Int(1)], initializer: Initializer::Members(vec![("X".into(), Expr::Int(2))]) }));
+    assert_eq!(parse("[1, ..xs]"), Ok(Expr::Collection { arguments: vec![], items: vec![(false, Expr::Int(1)), (true, Expr::Name("xs".into()))] }));
+    assert_eq!(parse("[with(capacity: 4), 1]"), Ok(Expr::Collection { arguments: vec![Expr::Named("capacity".into(), Box::new(Expr::Int(4)))], items: vec![(false, Expr::Int(1))] }));
+    assert_eq!(parse("[]"), Ok(Expr::Collection { arguments: vec![], items: vec![] }));
+    assert_eq!(parse("[with]"), Ok(Expr::Collection { arguments: vec![], items: vec![(false, Expr::Name("with".into()))] }));
+}
 
 #[test]
 fn names_are_found_wherever_they_are_written() {

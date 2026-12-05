@@ -20,6 +20,7 @@ pub mod libraries;
 pub mod metadata;
 pub mod minidump;
 pub mod pdb;
+pub mod references;
 pub mod session;
 pub mod sqllog;
 pub mod symbols;

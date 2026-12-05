@@ -1,0 +1,2 @@
+# まだ戻せない書き方（middle）。corpus.ps1 -UpdatePending が書く。手で足さない（D-105）。
+# repo	assembly	type	method	params	index	足りない書き方

@@ -118,10 +118,14 @@ fn check(expr: &Expr, names: &[String], gaps: &mut Vec<&'static str>) {
             for index in indices {
                 match index {
                     Expr::FromEnd(inner) => check(inner, names, gaps),
-                    Expr::Range(start, end) => check_all(start.iter().chain(end.iter()).map(|bound| match &**bound {
-                        Expr::FromEnd(inner) => &**inner,
-                        other => other,
-                    }), names, gaps),
+                    Expr::Range(start, end) => check_all(
+                        start.iter().chain(end.iter()).map(|bound| match &**bound {
+                            Expr::FromEnd(inner) => &**inner,
+                            other => other,
+                        }),
+                        names,
+                        gaps,
+                    ),
                     other => check(other, names, gaps),
                 }
             }

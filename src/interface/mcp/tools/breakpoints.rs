@@ -29,12 +29,7 @@ pub(in crate::interface::mcp) fn tools(standalone: bool) -> Vec<Value> {
             }),
             &[],
         ),
-        tool(
-            "breakpoint_remove",
-            "Remove a breakpoint set with breakpoint_set (by file and line, or by function).",
-            json!({ "file": { "type": "string" }, "line": { "type": "integer" }, "function": { "type": "string" } }),
-            &[],
-        ),
+        tool("breakpoint_remove", "Remove a breakpoint set with breakpoint_set (by file and line, or by function).", json!({ "file": { "type": "string" }, "line": { "type": "integer" }, "function": { "type": "string" } }), &[]),
         tool("breakpoint_list", "The breakpoints set with breakpoint_set, with whether each is bound to code yet.", json!({}), &[]),
         tool("breakpoint_clear", "Remove every breakpoint and tracepoint set with breakpoint_set.", json!({}), &[]),
         tool(
@@ -139,12 +134,8 @@ impl Breakpoints {
 
     fn list(&self) -> Value {
         let verified = |id: Option<i64>| id.and_then(|id| self.verified.get(&id).copied()).unwrap_or(false);
-        let lines: Vec<Value> = self
-            .lines
-            .iter()
-            .flat_map(|(file, list)| list.iter().map(move |b| (file, b)))
-            .map(|(file, b)| json!({ "file": file, "line": b.line, "condition": b.condition, "logMessage": b.log, "verified": verified(b.id) }))
-            .collect();
+        let lines: Vec<Value> =
+            self.lines.iter().flat_map(|(file, list)| list.iter().map(move |b| (file, b))).map(|(file, b)| json!({ "file": file, "line": b.line, "condition": b.condition, "logMessage": b.log, "verified": verified(b.id) })).collect();
         let functions: Vec<Value> = self.functions.iter().map(|f| json!({ "function": f.name, "condition": f.condition, "verified": verified(f.id) })).collect();
         json!({ "breakpoints": lines, "functions": functions })
     }
@@ -330,11 +321,7 @@ fn exception_breakpoints(ctx: &mut Context, arguments: &Value) -> io::Result<Res
         Some("all") if types.is_empty() => (json!(["all"]), json!([])),
         // 型は `A, B`（その型だけ）か `!A, B`（その型以外）。拡張の例外設定と同じ書き方。
         Some("all") => {
-            let condition = if types.iter().all(|t| t.starts_with('!')) {
-                format!("!{}", types.iter().map(|t| t.trim_start_matches('!')).collect::<Vec<_>>().join(", "))
-            } else {
-                types.join(", ")
-            };
+            let condition = if types.iter().all(|t| t.starts_with('!')) { format!("!{}", types.iter().map(|t| t.trim_start_matches('!')).collect::<Vec<_>>().join(", ")) } else { types.join(", ") };
             (json!([]), json!([{ "filterId": "all", "condition": condition }]))
         }
         _ => return Ok(Err(tr!("mode must be none, userUnhandled or all."))),

@@ -330,7 +330,22 @@ extern "system" {
     pub fn SetTextColor(dc: HDC, color: u32) -> u32;
     pub fn TextOutW(dc: HDC, x: i32, y: i32, text: *const u16, length: i32) -> i32;
     pub fn GetStockObject(index: i32) -> HGDIOBJ;
-    pub fn CreateFontW(height: i32, width: i32, escapement: i32, orientation: i32, weight: i32, italic: u32, underline: u32, strike_out: u32, charset: u32, precision: u32, clip_precision: u32, quality: u32, pitch_and_family: u32, face: *const u16) -> HGDIOBJ;
+    pub fn CreateFontW(
+        height: i32,
+        width: i32,
+        escapement: i32,
+        orientation: i32,
+        weight: i32,
+        italic: u32,
+        underline: u32,
+        strike_out: u32,
+        charset: u32,
+        precision: u32,
+        clip_precision: u32,
+        quality: u32,
+        pitch_and_family: u32,
+        face: *const u16,
+    ) -> HGDIOBJ;
     pub fn GetTextExtentPoint32W(dc: HDC, text: *const u16, length: i32, size: *mut [i32; 2]) -> i32;
     pub fn ExcludeClipRect(dc: HDC, left: i32, top: i32, right: i32, bottom: i32) -> i32;
     pub fn SaveDC(dc: HDC) -> i32;

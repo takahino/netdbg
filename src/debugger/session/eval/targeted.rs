@@ -101,11 +101,7 @@ impl Session {
         }
         let interfaces = ["IEnumerable", "IReadOnlyCollection", "IReadOnlyList", "ICollection", "IList"];
         let simple = target.name.rsplit('.').next().unwrap_or(&target.name);
-        let concrete = if interfaces.contains(&simple) && target.arguments.len() == 1 {
-            TypeSyntax { name: "System.Collections.Generic.List".into(), ..target.clone() }
-        } else {
-            target.clone()
-        };
+        let concrete = if interfaces.contains(&simple) && target.arguments.len() == 1 { TypeSyntax { name: "System.Collections.Generic.List".into(), ..target.clone() } } else { target.clone() };
         let collection = self.create(thread, depth, &concrete, arguments, &Initializer::None)?;
         for value in values {
             self.call_method(thread, depth, Some(Current::Value(collection.clone())), "Add", vec![value])?;

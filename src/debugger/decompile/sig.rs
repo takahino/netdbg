@@ -27,9 +27,16 @@ pub enum Ty {
     UIntPtr,
     TypedReference,
     /// クラスか値型。`token` は TypeDef（0x02）、TypeRef（0x01）、TypeSpec（0x1B）のトークン。
-    Named { token: u32, value_type: bool },
+    Named {
+        token: u32,
+        value_type: bool,
+    },
     /// ジェネリック型のインスタンス（`List<int>`）。
-    Generic { token: u32, value_type: bool, arguments: Vec<Ty> },
+    Generic {
+        token: u32,
+        value_type: bool,
+        arguments: Vec<Ty>,
+    },
     /// 型の型引数（`!0`）。
     Var(u32),
     /// メソッドの型引数（`!!0`）。
@@ -37,12 +44,19 @@ pub enum Ty {
     /// 1 次元で 0 始まりの配列（`T[]`）。
     SzArray(Box<Ty>),
     /// 多次元の配列（`T[,]`）。
-    Array { element: Box<Ty>, rank: u32 },
+    Array {
+        element: Box<Ty>,
+        rank: u32,
+    },
     Pointer(Box<Ty>),
     ByRef(Box<Ty>),
     FnPtr(Box<MethodSig>),
     /// `modreq` / `modopt`（`volatile`、`in` 引数など）。
-    Modified { required: bool, modifier: u32, inner: Box<Ty> },
+    Modified {
+        required: bool,
+        modifier: u32,
+        inner: Box<Ty>,
+    },
     /// ローカル変数の `pinned`（`fixed`）。
     Pinned(Box<Ty>),
 }
@@ -58,6 +72,16 @@ impl Ty {
 
     pub fn is_void(&self) -> bool {
         matches!(self.unmodified(), Ty::Void)
+    }
+
+    /// ポインターの型を含むか（C# では `unsafe` の中でしか書けない）。
+    pub fn has_pointer(&self) -> bool {
+        match self {
+            Ty::Pointer(_) | Ty::FnPtr(_) => true,
+            Ty::SzArray(e) | Ty::Array { element: e, .. } | Ty::ByRef(e) | Ty::Pinned(e) | Ty::Modified { inner: e, .. } => e.has_pointer(),
+            Ty::Generic { arguments, .. } => arguments.iter().any(Ty::has_pointer),
+            _ => false,
+        }
     }
 
     /// 型引数（`!0`、`!!0`）を、実際の型に置き換える。置き換えられない型引数が残れば `None`。

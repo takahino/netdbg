@@ -59,11 +59,7 @@ pub fn from_scopes(body: &Value) -> Vec<Node> {
 pub fn from_variables(body: &Value) -> Vec<Node> {
     body["variables"]
         .as_array()
-        .map(|list| {
-            list.iter()
-                .map(|v| Node::new(v["name"].as_str().unwrap_or(""), v["value"].as_str().unwrap_or(""), v["type"].as_str().unwrap_or(""), v["variablesReference"].as_i64().unwrap_or(0)))
-                .collect()
-        })
+        .map(|list| list.iter().map(|v| Node::new(v["name"].as_str().unwrap_or(""), v["value"].as_str().unwrap_or(""), v["type"].as_str().unwrap_or(""), v["variablesReference"].as_i64().unwrap_or(0))).collect())
         .unwrap_or_default()
 }
 

@@ -48,10 +48,7 @@ pub struct Thread {
 }
 
 pub fn threads(body: &Value) -> Vec<Thread> {
-    body["threads"]
-        .as_array()
-        .map(|list| list.iter().map(|t| Thread { id: t["id"].as_i64().unwrap_or(0), name: t["name"].as_str().unwrap_or("").to_string() }).collect())
-        .unwrap_or_default()
+    body["threads"].as_array().map(|list| list.iter().map(|t| Thread { id: t["id"].as_i64().unwrap_or(0), name: t["name"].as_str().unwrap_or("").to_string() }).collect()).unwrap_or_default()
 }
 
 #[cfg(test)]

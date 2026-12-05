@@ -18,6 +18,11 @@ jobs:
       - name: wasm-bindgen
         run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
 
+      # 書式 (D-110)。rustfmt と、PowerShell の BOM と CRLF。揃っていなければ ./tools/format.ps1 で直す。
+      - name: Format
+        shell: pwsh
+        run: ./tools/format.ps1 -Check
+
       - name: Unit tests (x86)
         run: cargo test
 

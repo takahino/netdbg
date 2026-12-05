@@ -71,11 +71,7 @@ impl ExceptionSettings {
             filters.push("all");
         }
         // 「すべて」のときは、型の条件は要らない（すべてで止まる）。
-        let options = if self.all || self.checked.is_empty() {
-            json!([])
-        } else {
-            json!([{ "filterId": "all", "condition": self.checked.iter().cloned().collect::<Vec<_>>().join(", ") }])
-        };
+        let options = if self.all || self.checked.is_empty() { json!([]) } else { json!([{ "filterId": "all", "condition": self.checked.iter().cloned().collect::<Vec<_>>().join(", ") }]) };
         json!({ "filters": filters, "filterOptions": options })
     }
 

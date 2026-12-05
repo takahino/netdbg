@@ -4,8 +4,8 @@
 //! 本体のスレッドは 1 本（入力のループ）。対象の出来事（`crate::events` の `Debug` など）も、ここで本体に渡す。
 
 use super::session::{Event, Owner, Session, StepKind};
-use crate::events::DebugEvent;
 use crate::com::{ComPtr, IUnknown, HRESULT};
+use crate::events::DebugEvent;
 use serde_json::{json, Value};
 
 /// 要求や出来事を処理したあと、入力のループを続けるかどうか。

@@ -210,8 +210,16 @@ extern "system" {
 
 /// プロセスを止める（`true`）か動かす（`false`）。開けなければ `false` を返す。
 pub fn suspend_process(process_id: u32, suspend: bool) -> bool {
-    let Some(handle) = OwnedHandle::new(unsafe { OpenProcess(PROCESS_SUSPEND_RESUME, 0, process_id) }) else { return false };
-    (unsafe { if suspend { NtSuspendProcess(handle.raw()) } else { NtResumeProcess(handle.raw()) } }) == 0
+    let Some(handle) = OwnedHandle::new(unsafe { OpenProcess(PROCESS_SUSPEND_RESUME, 0, process_id) }) else {
+        return false;
+    };
+    (unsafe {
+        if suspend {
+            NtSuspendProcess(handle.raw())
+        } else {
+            NtResumeProcess(handle.raw())
+        }
+    }) == 0
 }
 
 #[link(name = "ole32")]
@@ -252,6 +260,11 @@ extern "system" {
     pub fn FileTimeToLocalFileTime(utc: *const u64, local: *mut u64) -> i32;
     pub fn FileTimeToSystemTime(file_time: *const u64, system_time: *mut [u16; 8]) -> i32;
     pub fn GetStdHandle(which: u32) -> HANDLE;
+    pub fn GetConsoleMode(console: HANDLE, mode: *mut u32) -> i32;
+    pub fn SetConsoleMode(console: HANDLE, mode: u32) -> i32;
+    pub fn GetConsoleScreenBufferInfo(console: HANDLE, info: *mut CONSOLE_SCREEN_BUFFER_INFO) -> i32;
+    pub fn ReadConsoleInputW(console: HANDLE, buffer: *mut INPUT_RECORD, length: u32, read: *mut u32) -> i32;
+    pub fn WriteConsoleW(console: HANDLE, text: *const u16, length: u32, written: *mut u32, reserved: *mut c_void) -> i32;
     pub fn GetConsoleOutputCP() -> u32;
     pub fn GetACP() -> u32;
     pub fn IsDBCSLeadByteEx(code_page: u32, byte: u8) -> i32;
@@ -271,24 +284,65 @@ extern "system" {
     pub fn ProcessIdToSessionId(process_id: u32, session: *mut u32) -> i32;
     /// ドライブのビットの並び（A: が最下位）。
     pub fn GetLogicalDrives() -> u32;
-    pub fn DuplicateHandle(
-        source_process: HANDLE,
-        source: HANDLE,
-        target_process: HANDLE,
-        target: *mut HANDLE,
-        access: u32,
-        inherit: i32,
-        options: u32,
-    ) -> i32;
-    pub fn CreateFileW(
-        name: *const u16,
-        access: u32,
-        share: u32,
-        security: *const SECURITY_ATTRIBUTES,
-        disposition: u32,
-        flags: u32,
-        template: HANDLE,
-    ) -> HANDLE;
+    pub fn DuplicateHandle(source_process: HANDLE, source: HANDLE, target_process: HANDLE, target: *mut HANDLE, access: u32, inherit: i32, options: u32) -> i32;
+    pub fn CreateFileW(name: *const u16, access: u32, share: u32, security: *const SECURITY_ATTRIBUTES, disposition: u32, flags: u32, template: HANDLE) -> HANDLE;
+}
+
+pub const ENABLE_PROCESSED_OUTPUT: u32 = 0x0001;
+pub const ENABLE_WRAP_AT_EOL_OUTPUT: u32 = 0x0002;
+pub const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
+pub const ENABLE_PROCESSED_INPUT: u32 = 0x0001;
+pub const KEY_EVENT: u16 = 0x0001;
+pub const WINDOW_BUFFER_SIZE_EVENT: u16 = 0x0004;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct COORD {
+    pub x: i16,
+    pub y: i16,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SMALL_RECT {
+    pub left: i16,
+    pub top: i16,
+    pub right: i16,
+    pub bottom: i16,
+}
+
+#[repr(C)]
+pub struct CONSOLE_SCREEN_BUFFER_INFO {
+    pub size: COORD,
+    pub cursor_position: COORD,
+    pub attributes: u16,
+    pub window: SMALL_RECT,
+    pub maximum_window_size: COORD,
+}
+
+/// `ReadConsoleInputW` のキー。`uChar` の直後に `dwControlKeyState` が 4 バイト境界で続く。
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KEY_EVENT_RECORD {
+    pub key_down: i32,
+    pub repeat: u16,
+    pub virtual_key: u16,
+    pub virtual_scan: u16,
+    pub unicode: u16,
+    pub control: u32,
+}
+
+#[repr(C)]
+pub union INPUT_UNION {
+    pub key: KEY_EVENT_RECORD,
+    pub size: COORD,
+}
+
+#[repr(C)]
+pub struct INPUT_RECORD {
+    pub event_type: u16,
+    pub _pad: u16,
+    pub event: INPUT_UNION,
 }
 
 /// NUL で終わる UTF-16 にする。
@@ -423,7 +477,9 @@ pub fn process_module_ranges(process_id: u32) -> Vec<ModuleRange> {
                 break;
             }
         }
-        let Some(snapshot) = snapshot else { return modules };
+        let Some(snapshot) = snapshot else {
+            return modules;
+        };
         let mut entry: MODULEENTRY32W = std::mem::zeroed();
         entry.dwSize = std::mem::size_of::<MODULEENTRY32W>() as u32;
         let mut more = Module32FirstW(snapshot.raw(), &mut entry);

@@ -1,0 +1,34 @@
+# 改行、文字コード、末尾の空白はエディタとフックで揃える (D-110)。Rust の並べ方は rustfmt.toml。
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+# Windows PowerShell 5.1 は BOM の無い UTF-8 を Shift_JIS として読む。
+[*.{ps1,psm1}]
+charset = utf-8-bom
+end_of_line = crlf
+
+[*.rs]
+max_line_length = 250
+
+# Markdown は行末の空白 2 つが改行の意味を持つ。
+[*.md]
+trim_trailing_whitespace = false
+
+# 生成したファイルと、比べるための記録は触らない。
+[{src/cordebug.rs,src/metahost.rs,src/oleacc.rs,src/uiautomation.rs,tests/fixtures/**}]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+indent_style = unset
+indent_size = unset
+
+[*.idl]
+end_of_line = unset

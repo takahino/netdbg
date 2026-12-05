@@ -80,7 +80,7 @@ pub fn deflate(data: &[u8]) -> Vec<u8> {
     let mut writer = BitWriter { bytes: Vec::with_capacity(data.len() / 4 + 64), buffer: 0, count: 0 };
     writer.bits(1, 1); // 最後のブロック
     writer.bits(1, 2); // 固定ハフマン
-    // head[h]: ハッシュ h の、いちばん新しい位置 + 1（0 は無し）。previous[i % WINDOW]: 同じハッシュの、1 つ前の位置 + 1。
+                       // head[h]: ハッシュ h の、いちばん新しい位置 + 1（0 は無し）。previous[i % WINDOW]: 同じハッシュの、1 つ前の位置 + 1。
     let mut head = vec![0usize; 1 << HASH_BITS];
     let mut previous = vec![0usize; WINDOW];
     let insert = |head: &mut Vec<usize>, previous: &mut Vec<usize>, at: usize| {
@@ -152,10 +152,12 @@ mod tests {
         round_trip(&long);
         // ばらばらのデータ（一致がほとんど無い）。
         let mut x = 12345u32;
-        let noise: Vec<u8> = (0..5000).map(|_| {
-            x = x.wrapping_mul(1_103_515_245).wrapping_add(12345);
-            (x >> 16) as u8
-        }).collect();
+        let noise: Vec<u8> = (0..5000)
+            .map(|_| {
+                x = x.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                (x >> 16) as u8
+            })
+            .collect();
         round_trip(&noise);
     }
 

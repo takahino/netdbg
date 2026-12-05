@@ -504,9 +504,7 @@ impl Session {
             Handle::Children { value, thread, .. } | Handle::Raw { value, thread, .. } => (thread, self.set_member(thread, value, name, text)?),
             Handle::Statics { ty, thread } => {
                 // 静的メンバーは、型の完全な名前から指す。
-                let type_name = unsafe { value::class_of(&ty) }.and_then(|(_, module, row)| {
-                    Some(self.modules.get(self.module_index(&module)?)?.metadata()?.plain_name(row & 0x00FF_FFFF))
-                });
+                let type_name = unsafe { value::class_of(&ty) }.and_then(|(_, module, row)| Some(self.modules.get(self.module_index(&module)?)?.metadata()?.plain_name(row & 0x00FF_FFFF)));
                 let type_name = type_name.ok_or_else(|| tr!("The type name is not known."))?;
                 (thread, self.set_static(thread, &type_name, name, text)?)
             }

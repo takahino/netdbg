@@ -63,11 +63,7 @@ impl Parser<'_> {
                 self.chars.next();
                 let (mut items, _) = self.pattern_items(')')?;
                 // 中身が一つで、あとに `{` も変数の名前も続かなければ、括弧でくくっただけのパターン。
-                return if items.len() == 1 && !matches!(self.peek_after_spaces(), Some('{')) && self.peek_word().is_empty() {
-                    Ok(items.remove(0))
-                } else {
-                    self.finish_recursive(None, Some(items))
-                };
+                return if items.len() == 1 && !matches!(self.peek_after_spaces(), Some('{')) && self.peek_word().is_empty() { Ok(items.remove(0)) } else { self.finish_recursive(None, Some(items)) };
             }
             Some('{') => return self.finish_recursive(None, None),
             Some('[') => {

@@ -1,6 +1,7 @@
 name: Release
 
 # v と Cargo.toml の版が一致するタグを push したときだけ、GitHub Release を作る (D-103)。
+# zip は 1 つ。中は netdbg-x86.exe と netdbg-x64.exe、dbgshim-x86.dll と dbgshim-x64.dll。
 # 試験は回さない。main の CI が通ったコミットにタグを切る。
 on:
   push:
@@ -49,31 +50,34 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $cargo = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           $bits = @{ x86 = 32; x64 = 64 }
-          $hashes = [ordered]@{}
+          $stage = Join-Path $env:RUNNER_TEMP 'netdbg-win'
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Path $stage | Out-Null
           foreach ($a in @('x86', 'x64')) {
             $exe = "dist\$a\netdbg.exe"
             $line = (& $exe --version | Select-Object -First 1).Trim()
             $pattern = '^netdbg ' + [regex]::Escape($cargo) + " \($($bits[$a]) bit\)$"
             if ($line -notmatch $pattern) { throw "$exe の版が違います: $line" }
-            Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt "dist\$a"
-            $zip = "netdbg-$cargo-win-$a.zip"
-            if (Test-Path $zip) { Remove-Item $zip }
-            Compress-Archive -Path "dist\$a\*" -DestinationPath $zip
-            $hashes[$zip] = (Get-FileHash $zip -Algorithm SHA256).Hash
+            Copy-Item $exe (Join-Path $stage "netdbg-$a.exe")
+            Copy-Item "dist\$a\dbgshim.dll" (Join-Path $stage "dbgshim-$a.dll")
           }
+          Copy-Item (Join-Path 'dist\x86' 'encdelta') (Join-Path $stage 'encdelta') -Recurse
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt $stage
+          $zip = "netdbg-$cargo-win.zip"
+          if (Test-Path $zip) { Remove-Item $zip }
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
           $lines = @(
             "netdbg $cargo",
             '',
-            'Windows builds. Use the zip that matches the program (x86 is what the tests judge).',
+            'Windows build. Either netdbg-x86.exe or netdbg-x64.exe works. A target with the other bitness is opened by the other exe in the same folder.',
             '',
-            "- ``netdbg-$cargo-win-x86.zip``",
-            "  SHA-256: $($hashes["netdbg-$cargo-win-x86.zip"])",
-            "- ``netdbg-$cargo-win-x64.zip``",
-            "  SHA-256: $($hashes["netdbg-$cargo-win-x64.zip"])",
+            "- ``$zip``",
+            "  SHA-256: $hash",
             '',
-            'Unzip and run netdbg.exe. Keep dbgshim.dll beside it. Edit and Continue needs a .NET SDK 9.0.200 or later on the machine; it is not in the zip.'
+            'Unzip and run either exe. Keep dbgshim-x86.dll and dbgshim-x64.dll beside them. Edit and Continue needs a .NET SDK 9.0.200 or later on the machine; it is not in the zip.'
           )
           $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
           Set-Content -Path $notes -Value ($lines -join "`n") -Encoding utf8NoBOM
-          gh release create $tag --title "netdbg $cargo" --notes-file $notes "netdbg-$cargo-win-x86.zip" "netdbg-$cargo-win-x64.zip"
+          gh release create $tag --title "netdbg $cargo" --notes-file $notes $zip
           if ($LASTEXITCODE -ne 0) { throw "gh release create が失敗しました (exit $LASTEXITCODE)。" }

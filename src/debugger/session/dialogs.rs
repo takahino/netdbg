@@ -8,13 +8,7 @@
 use super::*;
 
 /// 既定で見るメソッド（多重定義はすべて）。
-const DEFAULT_METHODS: [&str; 5] = [
-    "System.Windows.Forms.MessageBox.Show",
-    "System.Windows.Forms.Form.ShowDialog",
-    "System.Windows.Forms.CommonDialog.ShowDialog",
-    "System.Windows.MessageBox.Show",
-    "System.Windows.Window.ShowDialog",
-];
+const DEFAULT_METHODS: [&str; 5] = ["System.Windows.Forms.MessageBox.Show", "System.Windows.Forms.Form.ShowDialog", "System.Windows.Forms.CommonDialog.ShowDialog", "System.Windows.MessageBox.Show", "System.Windows.Window.ShowDialog"];
 /// 呼び出し元として探すフレームの数。
 const CALLER_SEARCH: usize = 40;
 /// 同じダイアログの記録が続いたとみなす間（ミリ秒）。`ShowDialog()` の中の `ShowDialog(owner)` を 1 つにする。
@@ -71,7 +65,6 @@ impl Session {
         let breaks: Vec<Value> = self.dialog_breaks.iter().map(|(id, c)| json!({ "id": id, "condition": c.to_json() })).collect();
         Ok(json!({ "enabled": self.probe_feature_on(probes::Feature::Dialog), "breakOn": breaks }))
     }
-
 
     /// ダイアログを出すメソッドの入口（止めた形にしてある）: 引数を読み、出来事の列に積む。条件に合えば止まる通知を用意する。
     pub(super) fn record_dialog(&mut self, thread: u32, method: &str) -> Vec<Event> {

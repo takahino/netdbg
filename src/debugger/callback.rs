@@ -232,17 +232,8 @@ unsafe extern "system" fn FunctionRemapComplete(_this: *mut c_void, appdomain: *
 }
 other!(MDANotification(thread: *mut c_void, mda: *mut c_void));
 
-static VTBL2: ICorDebugManagedCallback2Vtbl = ICorDebugManagedCallback2Vtbl {
-    base: UNKNOWN,
-    FunctionRemapOpportunity,
-    CreateConnection,
-    ChangeConnection,
-    DestroyConnection,
-    Exception: Exception2,
-    ExceptionUnwind,
-    FunctionRemapComplete,
-    MDANotification,
-};
+static VTBL2: ICorDebugManagedCallback2Vtbl =
+    ICorDebugManagedCallback2Vtbl { base: UNKNOWN, FunctionRemapOpportunity, CreateConnection, ChangeConnection, DestroyConnection, Exception: Exception2, ExceptionUnwind, FunctionRemapComplete, MDANotification };
 
 // ICorDebugManagedCallback3: 対象の CustomNotification。続行に使うのは、2 番目の引数のアプリケーションドメイン。
 unsafe extern "system" fn CustomNotification(_this: *mut c_void, _thread: *mut c_void, appdomain: *mut c_void) -> HRESULT {

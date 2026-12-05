@@ -78,7 +78,19 @@ pub fn check(template: &str) -> Result<(), String> {
     let compact: String = lower.chars().filter(|c| !c.is_whitespace()).collect();
     let mut found: Vec<&str> = ["<script", "<link", "<iframe", "<object", "<embed", "<base", "@import", "javascript:"].into_iter().filter(|p| lower.contains(p)).collect();
     // 外の資源を読む書き方（src、href、url() の http や //）。
-    for (pattern, label) in [("src=\"http", "src=\"http…"), ("src='http", "src='http…"), ("src=http", "src=http…"), ("src=\"//", "src=\"//…"), ("url(http", "url(http…"), ("url(\"http", "url(\"http…"), ("url('http", "url('http…"), ("url(//", "url(//…"), ("href=\"http", "href=\"http…"), ("href='http", "href='http…"), ("href=\"//", "href=\"//…")] {
+    for (pattern, label) in [
+        ("src=\"http", "src=\"http…"),
+        ("src='http", "src='http…"),
+        ("src=http", "src=http…"),
+        ("src=\"//", "src=\"//…"),
+        ("url(http", "url(http…"),
+        ("url(\"http", "url(\"http…"),
+        ("url('http", "url('http…"),
+        ("url(//", "url(//…"),
+        ("href=\"http", "href=\"http…"),
+        ("href='http", "href='http…"),
+        ("href=\"//", "href=\"//…"),
+    ] {
         if compact.contains(pattern) {
             found.push(label);
         }

@@ -12,6 +12,8 @@
 //! 参照するアセンブリは mscorlib だけ。.NET では、mscorlib の転送で System.Private.CoreLib の型になる。
 //! ファイルは IL だけの PE32（AnyCPU）で、x86 と x64 のどちらの対象にも読み込める。
 
+use crate::debugger::metadata::{write_compressed, write_user_string};
+
 /// メタデータの表の番号。
 const MODULE: usize = 0x00;
 const TYPE_REF: usize = 0x01;
@@ -89,7 +91,7 @@ impl Builder {
             return Cell::U16(0);
         }
         let at = self.blobs.len() as u16;
-        compressed(&mut self.blobs, bytes.len() as u32);
+        write_compressed(&mut self.blobs, bytes.len() as u32);
         self.blobs.extend(bytes);
         Cell::U16(at)
     }
@@ -97,13 +99,7 @@ impl Builder {
     /// ユーザー文字列（`ldstr` の文字列）。戻り値はトークン。
     fn user_string(&mut self, text: &str) -> u32 {
         let at = self.user_strings.len() as u32;
-        let units: Vec<u16> = text.encode_utf16().collect();
-        compressed(&mut self.user_strings, units.len() as u32 * 2 + 1);
-        for unit in &units {
-            self.user_strings.extend(unit.to_le_bytes());
-        }
-        // 終わりの 1 バイト: 0x80 以上の文字などがあれば 1（ここでは使わない文字だけなので 0）。
-        self.user_strings.push(u8::from(units.iter().any(|&unit| unit >= 0x80)));
+        write_user_string(&mut self.user_strings, text);
         0x7000_0000 | at
     }
 
@@ -143,15 +139,6 @@ impl Builder {
     }
 }
 
-/// ECMA-335 の圧縮した符号なし整数。
-fn compressed(out: &mut Vec<u8>, value: u32) {
-    match value {
-        0..=0x7F => out.push(value as u8),
-        0x80..=0x3FFF => out.extend([0x80 | (value >> 8) as u8, value as u8]),
-        _ => out.extend([0xC0 | (value >> 24) as u8, (value >> 16) as u8, (value >> 8) as u8, value as u8]),
-    }
-}
-
 fn pad(out: &mut Vec<u8>, alignment: usize) {
     while !out.len().is_multiple_of(alignment) {
         out.push(0);
@@ -160,7 +147,7 @@ fn pad(out: &mut Vec<u8>, alignment: usize) {
 
 /// 型の符号（TypeDefOrRefOrSpecEncoded）。`tag` は 0 = TypeDef、1 = TypeRef、2 = TypeSpec。
 fn type_encoded(out: &mut Vec<u8>, row: u32, tag: u32) {
-    compressed(out, row << 2 | tag);
+    write_compressed(out, row << 2 | tag);
 }
 
 /// IL の命令の並び。分岐の飛び先は、あとで埋める。
@@ -259,7 +246,7 @@ pub fn assembly(assembly: &str, members: &[&str], stamp: u128) -> Vec<u8> {
     // 自分の型の、型引数を自分の型引数にしたもの（`<>f__AnonymousType0<!0, !1>`）。フィールドは、これを通して読み書きする。
     let mut self_spec = vec![0x15, 0x12];
     type_encoded(&mut self_spec, anonymous, 0);
-    compressed(&mut self_spec, count as u32);
+    write_compressed(&mut self_spec, count as u32);
     for index in 0..count {
         self_spec.extend([0x13, index as u8]);
     }
@@ -309,7 +296,7 @@ pub fn assembly(assembly: &str, members: &[&str], stamp: u128) -> Vec<u8> {
     }
     il.op(&[0x2A]);
     let mut signature = vec![0x20];
-    compressed(&mut signature, count as u32);
+    write_compressed(&mut signature, count as u32);
     signature.push(0x01);
     for index in 0..count {
         signature.extend([0x13, index as u8]);
@@ -406,7 +393,7 @@ fn seed(members: &[&str]) -> i32 {
 
 /// カスタム属性の値の中の文字列（長さの圧縮整数と UTF-8）。
 fn serialized_string(out: &mut Vec<u8>, text: &str) {
-    compressed(out, text.len() as u32);
+    write_compressed(out, text.len() as u32);
     out.extend(text.as_bytes());
 }
 

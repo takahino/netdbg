@@ -10,6 +10,7 @@
 //! のは、`hub` の役目。
 
 pub mod changes;
+pub mod cli;
 pub mod dap;
 pub mod http;
 pub mod hub;

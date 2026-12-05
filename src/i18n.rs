@@ -17,12 +17,7 @@ use std::sync::OnceLock;
 
 /// 訳の表（言語の札、英語の文 → 訳の JSON）。英語は元の文なので表を持たない。札は `<html lang>` にもそのまま使う。
 /// 中国語は文字の種類で分ける（`catalog_tag`）。
-const CATALOGS: &[(&str, &str)] = &[
-    ("ja", include_str!("../i18n/ja.json")),
-    ("zh-Hans", include_str!("../i18n/zh-Hans.json")),
-    ("zh-Hant", include_str!("../i18n/zh-Hant.json")),
-    ("ko", include_str!("../i18n/ko.json")),
-];
+const CATALOGS: &[(&str, &str)] = &[("ja", include_str!("../i18n/ja.json")), ("zh-Hans", include_str!("../i18n/zh-Hans.json")), ("zh-Hant", include_str!("../i18n/zh-Hant.json")), ("ko", include_str!("../i18n/ko.json"))];
 
 /// 元の言語。
 pub const SOURCE: &str = "en";

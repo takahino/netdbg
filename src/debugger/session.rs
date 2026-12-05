@@ -3,17 +3,17 @@
 //! ここの関数はすべてセッションのスレッド（`main` のループ）から呼ばれる。コールバックのスレッドは
 //! `events::post` で出来事を送ってくるだけで、対象の検査と続行はここで行う。
 
-use crate::debugger::callback::managed_callback;
 use crate::com::{ComPtr, IUnknown, Interface, HRESULT};
 use crate::cordebug::*;
+use crate::debugger::callback::managed_callback;
 use crate::debugger::coreclr::{Dbgshim, Launched};
-use crate::events::{DebugEvent, EventKind};
 use crate::debugger::framework;
 use crate::debugger::metadata::Metadata;
 use crate::debugger::pdb::Pdb;
 use crate::debugger::symbols;
 use crate::debugger::target;
 use crate::debugger::value::{self, Member};
+use crate::events::{DebugEvent, EventKind};
 use crate::win32::{self, from_wide, HANDLE};
 use serde_json::{json, Value};
 use std::cell::OnceCell;
@@ -25,38 +25,38 @@ use std::ptr::null_mut;
 /// 切り離す前に、止まっていたスレッドが再開を終えるのを待つ時間（Session::detach）。
 const DETACH_SETTLE_TIME: std::time::Duration = std::time::Duration::from_millis(100);
 
+mod async_stack;
+mod bindings;
 mod breakpoints;
+mod children;
+mod coverage;
+mod databreak;
 mod decompiled;
+mod dialogs;
+mod diff;
+mod dumps;
 mod enc;
 mod eval;
 mod exceptions;
+mod fault;
 mod funceval;
 mod hits;
 mod inspect;
 mod launch;
 mod loadfail;
+mod monitor;
+mod native;
+mod observe;
 mod operators;
 mod probes;
+mod retention;
+mod sqlbreak;
 mod stack;
 mod stepping;
 mod targets;
-mod watches;
-mod monitor;
-mod native;
-mod sqlbreak;
-mod bindings;
-mod retention;
-mod dialogs;
 mod transactions;
-mod fault;
-mod async_stack;
-mod children;
-mod databreak;
-mod dumps;
-mod observe;
 mod variables;
-mod coverage;
-mod diff;
+mod watches;
 
 use breakpoints::{bind, bind_function, break_at, describe, describe_function};
 use decompiled::{Decompile, DecompileState};

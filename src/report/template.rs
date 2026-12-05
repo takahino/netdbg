@@ -17,7 +17,10 @@ pub enum Value<'a> {
     List(Vec<Scope<'a>>),
     Image(&'a Picture),
     /// 成績書の中の行き先へのリンク（HTML は頁の中の印、Excel はシートのセル）。
-    Link { text: String, target: Target },
+    Link {
+        text: String,
+        target: Target,
+    },
 }
 
 /// リンクの行き先。
@@ -54,7 +57,11 @@ impl Value<'_> {
 
 /// 数の書き方（整数は小数点なし）。
 pub fn number_text(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 1e15 { format!("{}", value as i64) } else { format!("{value}") }
+    if value.fract() == 0.0 && value.abs() < 1e15 {
+        format!("{}", value as i64)
+    } else {
+        format!("{value}")
+    }
 }
 
 /// 名前と値の組（一覧の要素 1 つ、または全体）。

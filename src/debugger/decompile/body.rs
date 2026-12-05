@@ -102,8 +102,7 @@ fn sections(rest: &[u8], code_end: usize) -> Result<Vec<Clause>, String> {
 }
 
 fn clause(r: &mut Reader, fat: bool) -> Result<Clause, String> {
-    let (flags, try_offset, try_length, handler_offset, handler_length) =
-        if fat { (r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?) } else { (r.u16()?, r.u16()?, r.u8()? as u32, r.u16()?, r.u8()? as u32) };
+    let (flags, try_offset, try_length, handler_offset, handler_length) = if fat { (r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?) } else { (r.u16()?, r.u16()?, r.u8()? as u32, r.u16()?, r.u8()? as u32) };
     let extra = r.u32()?;
     let kind = match flags {
         0 => ClauseKind::Catch,

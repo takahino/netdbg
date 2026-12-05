@@ -165,11 +165,8 @@ pub fn unquote(text: &str) -> String {
 /// プロバイダー（Oracle など）は、プロパティで読む。
 pub fn capture(reader: &mut dyn Reader, type_name: &str) -> Option<Command> {
     let command_text = first_text(reader, &["this._commandText", "this.CommandText"])?;
-    let mut command = Command {
-        command_text: if command_text == "null" { String::new() } else { command_text },
-        command_type: enum_name(reader, &["this._commandType", "this.CommandType.ToString()"]).unwrap_or_else(|| "Text".into()),
-        ..Default::default()
-    };
+    let mut command =
+        Command { command_text: if command_text == "null" { String::new() } else { command_text }, command_type: enum_name(reader, &["this._commandType", "this.CommandType.ToString()"]).unwrap_or_else(|| "Text".into()), ..Default::default() };
     if type_name.rsplit('.').next().is_some_and(|t| t.starts_with("Oracle")) {
         command.bind_by_name = Some(reader.evaluate("this.BindByName").is_some_and(|s| s.value == "true"));
     }
@@ -586,10 +583,7 @@ mod tests {
         assert_eq!(got.command_text, "SELECT * FROM T WHERE A = :a");
         assert_eq!(got.bind_by_name, Some(true));
         assert_eq!(got.data_source.as_deref(), Some("ORCL"));
-        assert_eq!(
-            got.parameters,
-            vec![param("a", Kind::String, "x"), param("n", Kind::Number, "12"), param("d", Kind::DateTime, "2024-04-01 13:05:09.000"), param("b", Kind::Binary, "0001ab")]
-        );
+        assert_eq!(got.parameters, vec![param("a", Kind::String, "x"), param("n", Kind::Number, "12"), param("d", Kind::DateTime, "2024-04-01 13:05:09.000"), param("b", Kind::Binary, "0001ab")]);
     }
 
     #[test]

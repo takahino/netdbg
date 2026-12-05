@@ -9,8 +9,6 @@ use crate::debugger::session::eval::syntax::{parse_type, Initializer};
 const ELEMENT_TYPE_CLASS: u32 = 0x12;
 const ELEMENT_TYPE_VALUETYPE: u32 = 0x11;
 
-
-
 impl Session {
     /// 式に書かれた型を、対象の中の型（`ICorDebugType`）にする。型引数も解決する。
     pub(super) fn runtime_type(&mut self, thread: u32, depth: usize, ty: &TypeSyntax) -> Result<ComPtr<ICorDebugType>, String> {

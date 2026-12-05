@@ -62,7 +62,15 @@ pub fn Toolbar() -> impl IntoView {
     let can_step = move || stopped() && !dump();
     let attached = move || store.last_start.with(|w| w.as_ref().is_some_and(|w| w.get("attach").is_some()));
     // 止め方は、始め方で変わる（Visual Studio の「デバッグの停止」と同じ。アタッチしたものは終わらせない）。
-    let stop_label = move || if dump() { text::close_dump() } else if attached() { text::detach() } else { text::terminate() };
+    let stop_label = move || {
+        if dump() {
+            text::close_dump()
+        } else if attached() {
+            text::detach()
+        } else {
+            text::terminate()
+        }
+    };
     let stop_title = move || if attached() { text::detach_title() } else { text::terminate_title() };
     view! {
         <header class="toolbar">

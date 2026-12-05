@@ -10,13 +10,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 /// 埋め込むファイルと、その種類。
-const FILES: [(&str, &str); 5] = [
-    ("index.html", "text/html; charset=utf-8"),
-    ("icon.svg", "image/svg+xml"),
-    ("style.css", "text/css; charset=utf-8"),
-    ("ui.js", "text/javascript; charset=utf-8"),
-    ("ui_bg.wasm", "application/wasm"),
-];
+const FILES: [(&str, &str); 5] = [("index.html", "text/html; charset=utf-8"), ("icon.svg", "image/svg+xml"), ("style.css", "text/css; charset=utf-8"), ("ui.js", "text/javascript; charset=utf-8"), ("ui_bg.wasm", "application/wasm")];
 
 const PLACEHOLDER: &str = "<!DOCTYPE html><html lang=\"ja\"><head><meta charset=\"utf-8\"><title>netdbg</title></head><body>\
 <p>画面がビルドされていません。エンジンのリポジトリで <code>./ui/build.ps1</code> を実行してから、エンジンをビルドし直してください。</p>\

@@ -213,9 +213,7 @@ fn parse_modules<R: ReadAt>(source: &R, data: &[u8]) -> Vec<Module> {
             // MINIDUMP_STRING: 長さ（バイト）と UTF-16。
             let name_rva = u64::from(u32_at(m, 20));
             let length = read_bytes(source, name_rva, 4).map_or(0, |b| u32_at(&b, 0) as usize);
-            let path = read_bytes(source, name_rva + 4, length)
-                .map(|b| String::from_utf16_lossy(&b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()))
-                .unwrap_or_default();
+            let path = read_bytes(source, name_rva + 4, length).map(|b| String::from_utf16_lossy(&b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())).unwrap_or_default();
             Module { base: u64_at(m, 0), path }
         })
         .collect()

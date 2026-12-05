@@ -63,7 +63,12 @@ impl Report {
             })
             .collect();
         let open = body["open"].is_object().then(|| {
-            let operations = body["open"]["operations"].as_array().into_iter().flatten().map(|o| Operation { time: text(&o["time"]), actor: text(&o["actor"]), kind: text(&o["kind"]), text: text(&o["text"]), pictures: o["pictures"].as_u64().unwrap_or(0), replayable: o["replayable"] == true }).collect();
+            let operations = body["open"]["operations"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|o| Operation { time: text(&o["time"]), actor: text(&o["actor"]), kind: text(&o["kind"]), text: text(&o["text"]), pictures: o["pictures"].as_u64().unwrap_or(0), replayable: o["replayable"] == true })
+                .collect();
             (text(&body["open"]["id"]), text(&body["open"]["title"]), operations)
         });
         Report { items, open, folder: body["folder"].as_str().map(String::from) }

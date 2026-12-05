@@ -178,11 +178,24 @@ struct Interface {
 }
 
 enum Item {
-    Alias { name: String, ty: CType },
-    Enum { name: String, values: Vec<(String, u32)> },
-    Struct { name: String, fields: Vec<Decl> },
+    Alias {
+        name: String,
+        ty: CType,
+    },
+    Enum {
+        name: String,
+        values: Vec<(String, u32)>,
+    },
+    Struct {
+        name: String,
+        fields: Vec<Decl>,
+    },
     /// `module` の中の `const long 名前 = 値;`。
-    Const { name: String, ty: String, value: i64 },
+    Const {
+        name: String,
+        ty: String,
+        value: i64,
+    },
 }
 
 #[derive(Default)]

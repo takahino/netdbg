@@ -109,11 +109,7 @@ fn find_target(engine: Option<u32>) -> Option<Target> {
 
 fn parse_target(text: &str) -> Option<Target> {
     let value: Value = serde_json::from_str(text).ok()?;
-    Some(Target {
-        url: value.get("url")?.as_str()?.to_string(),
-        token: value.get("token")?.as_str()?.to_string(),
-        engine_pid: value.get("enginePid")?.as_u64()? as u32,
-    })
+    Some(Target { url: value.get("url")?.as_str()?.to_string(), token: value.get("token")?.as_str()?.to_string(), engine_pid: value.get("enginePid")?.as_u64()? as u32 })
 }
 
 fn process_alive(process_id: u32) -> bool {

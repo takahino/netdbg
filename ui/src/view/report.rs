@@ -14,34 +14,44 @@ pub fn ReportView() -> impl IntoView {
         view! { <input class=class placeholder=placeholder prop:value=move || signal.get() on:input=move |e| signal.set(event_target_value(&e)) /> }
     };
     let items = move || {
-        store.session.with(|s| s.report.items.clone()).into_iter().map(|item| {
-            let result = item.result.clone().unwrap_or_else(|| text::report_recording().trim_end_matches(": ").to_string());
-            let class = format!("badge report-{}", item.result.as_deref().unwrap_or("open").to_ascii_lowercase());
-            view! {
-                <tr>
-                    <td class="report-id">{item.id.clone()}</td>
-                    <td class="grow">{item.title.clone()}</td>
-                    <td><span class=class>{result}</span></td>
-                    <td class="num">{item.duration_text()}</td>
-                    <td class="num" title=crate::i18n::tr("Actions")>{crate::i18n::trf("Actions {n}", &[("n", item.operations.to_string())])}</td>
-                    <td class="num" title=crate::i18n::tr("Pictures")>{crate::i18n::trf("Pictures {n}", &[("n", item.pictures.to_string())])}</td>
-                    <td class="num" title=crate::i18n::tr("Changed controls")>{crate::i18n::trf("Changes {n}", &[("n", item.changes.to_string())])}</td>
-                </tr>
-            }
-        }).collect::<Vec<_>>()
+        store
+            .session
+            .with(|s| s.report.items.clone())
+            .into_iter()
+            .map(|item| {
+                let result = item.result.clone().unwrap_or_else(|| text::report_recording().trim_end_matches(": ").to_string());
+                let class = format!("badge report-{}", item.result.as_deref().unwrap_or("open").to_ascii_lowercase());
+                view! {
+                    <tr>
+                        <td class="report-id">{item.id.clone()}</td>
+                        <td class="grow">{item.title.clone()}</td>
+                        <td><span class=class>{result}</span></td>
+                        <td class="num">{item.duration_text()}</td>
+                        <td class="num" title=crate::i18n::tr("Actions")>{crate::i18n::trf("Actions {n}", &[("n", item.operations.to_string())])}</td>
+                        <td class="num" title=crate::i18n::tr("Pictures")>{crate::i18n::trf("Pictures {n}", &[("n", item.pictures.to_string())])}</td>
+                        <td class="num" title=crate::i18n::tr("Changed controls")>{crate::i18n::trf("Changes {n}", &[("n", item.changes.to_string())])}</td>
+                    </tr>
+                }
+            })
+            .collect::<Vec<_>>()
     };
     let operations = move || {
-        store.session.with(|s| s.report.open.as_ref().map(|(_, _, ops)| ops.clone()).unwrap_or_default()).into_iter().map(|o| {
-            let class = match o.kind.as_str() {
-                "ai" => "actor actor-ai",
-                "hand" => "actor actor-hand",
-                _ => "actor actor-note",
-            };
-            let shots = (o.pictures > 0).then(|| view! { <span class="report-shots" title=crate::i18n::tr("Pictures taken (the operated spot, and after the action)")>{crate::i18n::trf("Pictures {n}", &[("n", o.pictures.to_string())])}</span> });
-            // もう一度流せる操作には印（D-086）。
-            let replayable = o.replayable.then(|| view! { <span class="report-replayable" title=text::replayable_title()>"↻"</span> });
-            view! { <li><span class="time">{o.time}</span><span class=class>{o.actor}</span>{o.text}{replayable}{shots}</li> }
-        }).collect::<Vec<_>>()
+        store
+            .session
+            .with(|s| s.report.open.as_ref().map(|(_, _, ops)| ops.clone()).unwrap_or_default())
+            .into_iter()
+            .map(|o| {
+                let class = match o.kind.as_str() {
+                    "ai" => "actor actor-ai",
+                    "hand" => "actor actor-hand",
+                    _ => "actor actor-note",
+                };
+                let shots = (o.pictures > 0).then(|| view! { <span class="report-shots" title=crate::i18n::tr("Pictures taken (the operated spot, and after the action)")>{crate::i18n::trf("Pictures {n}", &[("n", o.pictures.to_string())])}</span> });
+                // もう一度流せる操作には印（D-086）。
+                let replayable = o.replayable.then(|| view! { <span class="report-replayable" title=text::replayable_title()>"↻"</span> });
+                view! { <li><span class="time">{o.time}</span><span class=class>{o.actor}</span>{o.text}{replayable}{shots}</li> }
+            })
+            .collect::<Vec<_>>()
     };
     let heading = move || store.session.with(|s| s.report.open.as_ref().map(|(id, title, _)| format!("{}{id} {title}", text::report_recording())));
     view! {

@@ -56,30 +56,15 @@ pub(in crate::interface::mcp) fn tools() -> Vec<Value> {
             })),
             &[],
         ),
-        tool(
-            "ui_invoke",
-            "Press a button, check box or radio button (as a click would, without moving the mouse). The program must be running.",
-            target(json!({ "waitMs": wait })),
-            &[],
-        ),
-        tool(
-            "ui_set_text",
-            "Replace the text of a text box (raises TextChanged).",
-            target(json!({ "value": { "type": "string", "description": "The new text." }, "waitMs": wait })),
-            &["value"],
-        ),
+        tool("ui_invoke", "Press a button, check box or radio button (as a click would, without moving the mouse). The program must be running.", target(json!({ "waitMs": wait })), &[]),
+        tool("ui_set_text", "Replace the text of a text box (raises TextChanged).", target(json!({ "value": { "type": "string", "description": "The new text." }, "waitMs": wait })), &["value"]),
         tool(
             "ui_select",
             "Select an item of a combo box or list box by its text or index (raises SelectedIndexChanged). An unknown item is refused with the list of items.",
             target(json!({ "item": { "type": "string" }, "index": { "type": "integer", "minimum": 0 }, "waitMs": wait })),
             &[],
         ),
-        tool(
-            "ui_toggle",
-            "Check or uncheck a check box. With checked, does nothing when it is already in that state.",
-            target(json!({ "checked": { "type": "boolean" }, "waitMs": wait })),
-            &[],
-        ),
+        tool("ui_toggle", "Check or uncheck a check box. With checked, does nothing when it is already in that state.", target(json!({ "checked": { "type": "boolean" }, "waitMs": wait })), &[]),
         tool(
             "ui_keys",
             "Type keys into the program: brings its window to the front, focuses the given control (if any), then types. \
@@ -139,7 +124,8 @@ pub(in crate::interface::mcp) fn tools() -> Vec<Value> {
             &[],
         ),
         tool(
-            "ui_replay",            "Replay recorded steps on the running program, e.g. on a newly delivered exe: the steps file that test_report writes (.steps.json; both the AI's ui_* actions and hand operations are recorded), or steps given directly. \
+            "ui_replay",
+            "Replay recorded steps on the running program, e.g. on a newly delivered exe: the steps file that test_report writes (.steps.json; both the AI's ui_* actions and hand operations are recorded), or steps given directly. \
              Each step is a ui_invoke / ui_set_text / ui_select / ui_toggle / ui_keys call that points at a control by name (or text), e.g. {\"tool\": \"ui_set_text\", \"name\": \"nameBox\", \"value\": \"Taro\"}. \
              Waits for each control to appear and be enabled (timeoutMs per step, default 5000) and pauses between steps (pauseMs, default 300). \
              Stops at the first step that fails, or when the program stops (breakpoint) or does not answer; the result lists each step's outcome.",
@@ -166,7 +152,9 @@ pub(in crate::interface::mcp) fn call(ctx: &mut Context, name: &str, arguments: 
     // 観察専用のアタッチでは、画面に入力せず、窓も動かさない・閉じない（データと画面の状態を変えないため。D-089）。
     // 読む・撮る・待つはできる。
     if ctx.state.observe_only && matches!(name, "ui_invoke" | "ui_set_text" | "ui_select" | "ui_toggle" | "ui_keys" | "ui_mouse" | "ui_replay" | "ui_window") {
-        return Some(Outcome::Done(Err(tr!("This session only observes (attached with observeOnly): input to the program's windows and moving or closing them are refused, so that the debugger changes no data. Reading, screenshots and waiting work."))));
+        return Some(Outcome::Done(Err(tr!(
+            "This session only observes (attached with observeOnly): input to the program's windows and moving or closing them are refused, so that the debugger changes no data. Reading, screenshots and waiting work."
+        ))));
     }
     // 手順を流すのは長くかかる（手ごとに相手が出るのを待つ）。
     let timeout = (name == "ui_replay").then_some(REPLAY_TIMEOUT);

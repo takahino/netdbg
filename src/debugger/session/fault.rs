@@ -31,10 +31,7 @@ impl Session {
         body["runtime"] = json!(environment::runtime_description(corelib));
         if let Some(program) = &program {
             body["program"] = json!(program);
-            let strings: Vec<Value> = environment::connection_strings(Path::new(program))
-                .into_iter()
-                .map(|c| json!({ "name": c.name, "connectionString": c.value, "providerName": c.provider, "file": c.file }))
-                .collect();
+            let strings: Vec<Value> = environment::connection_strings(Path::new(program)).into_iter().map(|c| json!({ "name": c.name, "connectionString": c.value, "providerName": c.provider, "file": c.file })).collect();
             body["connectionStrings"] = json!(strings);
         }
         if let Some(config) = &self.config {

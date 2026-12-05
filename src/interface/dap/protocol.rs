@@ -23,11 +23,7 @@ impl Request {
         if message.get("type")?.as_str()? != "request" {
             return None;
         }
-        Some(Request {
-            seq: message.get("seq")?.as_i64()?,
-            command: message.get("command")?.as_str()?.to_string(),
-            arguments: message.get("arguments").cloned().unwrap_or(Value::Null),
-        })
+        Some(Request { seq: message.get("seq")?.as_i64()?, command: message.get("command")?.as_str()?.to_string(), arguments: message.get("arguments").cloned().unwrap_or(Value::Null) })
     }
 }
 

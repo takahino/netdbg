@@ -145,7 +145,11 @@ impl IntKind {
 
     /// いちばん小さい値（符号つきの型で、-1 で割るとあふれる値）。
     fn min(self) -> i128 {
-        if self.is_unsigned() { 0 } else { -(1i128 << (self.bits() - 1)) }
+        if self.is_unsigned() {
+            0
+        } else {
+            -(1i128 << (self.bits() - 1))
+        }
     }
 
     /// 単項数値昇格: `int` より小さい型は `int` にする。
@@ -216,11 +220,21 @@ pub struct EnumType {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Operand {
     Bool(bool),
-    Int { value: i128, kind: IntKind },
+    Int {
+        value: i128,
+        kind: IntKind,
+    },
     /// 浮動小数点。`single` は `float`（結果も `float` の精度に丸める）。
-    Float { value: f64, single: bool },
+    Float {
+        value: f64,
+        single: bool,
+    },
     /// 列挙型の値。`underlying` は、もとになる整数の型。
-    Enum { value: i128, underlying: IntKind, ty: EnumType },
+    Enum {
+        value: i128,
+        underlying: IntKind,
+        ty: EnumType,
+    },
     Str(String),
     Null,
     /// 文字列以外のオブジェクト。中身は対象の中の場所で、同じオブジェクトかどうかの比較にだけ使う。
@@ -339,7 +353,11 @@ fn common(left: &Operand, right: &Operand) -> Option<Common> {
     Some(match (left, right) {
         (Operand::Int { kind: a, .. }, Operand::Int { kind: b, .. }) => Common::Int(a.promote(*b)?),
         (Operand::Int { .. } | Operand::Float { .. }, Operand::Int { .. } | Operand::Float { .. }) => {
-            if matches!(left, Operand::Float { single: false, .. }) || matches!(right, Operand::Float { single: false, .. }) { Common::Double } else { Common::Single }
+            if matches!(left, Operand::Float { single: false, .. }) || matches!(right, Operand::Float { single: false, .. }) {
+                Common::Double
+            } else {
+                Common::Single
+            }
         }
         _ => return None,
     })

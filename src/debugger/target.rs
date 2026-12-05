@@ -75,15 +75,7 @@ impl<'a> Pe<'a> {
             0x20B => true,
             _ => return None,
         };
-        Some(Pe {
-            data,
-            header: pe,
-            machine: u16_at(data, pe + 4)?,
-            pe32_plus,
-            directories: optional + if pe32_plus { 112 } else { 96 },
-            sections: optional + u16_at(data, pe + 20)? as usize,
-            section_count: u16_at(data, pe + 6)? as usize,
-        })
+        Some(Pe { data, header: pe, machine: u16_at(data, pe + 4)?, pe32_plus, directories: optional + if pe32_plus { 112 } else { 96 }, sections: optional + u16_at(data, pe + 20)? as usize, section_count: u16_at(data, pe + 6)? as usize })
     }
 
     /// RVA（読み込まれたときの位置）を、ファイル上の位置に直す。
@@ -200,9 +192,7 @@ pub fn debug_directory(data: &[u8]) -> Option<(usize, usize)> {
 /// デバッグ ディレクトリの表（`debug_directory` の範囲のバイト列）の項目を並べる。
 pub fn debug_entries(table: &[u8]) -> impl Iterator<Item = DebugEntry> + '_ {
     // 項目は 28 バイト: Characteristics, TimeDateStamp, 版, Type, SizeOfData, AddressOfRawData, PointerToRawData。
-    table.chunks_exact(28).filter_map(|entry| {
-        Some(DebugEntry { kind: u32_at(entry, 12)?, stamp: u32_at(entry, 4)?, size: u32_at(entry, 16)? as usize, pointer: u32_at(entry, 24)? as usize })
-    })
+    table.chunks_exact(28).filter_map(|entry| Some(DebugEntry { kind: u32_at(entry, 12)?, stamp: u32_at(entry, 4)?, size: u32_at(entry, 16)? as usize, pointer: u32_at(entry, 24)? as usize }))
 }
 
 /// アセンブリ全体から、デバッグ ディレクトリの項目を並べる。
@@ -257,6 +247,24 @@ pub fn entry_point(data: &[u8]) -> Option<u32> {
     let clr = Pe::parse(data)?.clr_header()?;
     let token = u32_at(data, clr + 20)?;
     (u32_at(data, clr + 16)? & NATIVE_ENTRYPOINT == 0 && token >> 24 == 0x06).then_some(token)
+}
+
+/// プロジェクトに書き戻すときに要る、PE と CLR ヘッダーの値（D-112）。
+pub struct ClrImage {
+    /// CLR ヘッダーの Flags（ILONLY 0x1、32BITREQUIRED 0x2、STRONGNAMESIGNED 0x8、32BITPREFERRED 0x20000）。
+    pub flags: u32,
+    /// オプション ヘッダーの Subsystem（2 は窓、3 はコンソール）。
+    pub subsystem: u16,
+    /// 埋め込みのリソース（ManifestResource の Offset はここからの位置）のファイル上の範囲。
+    pub resources: Option<std::ops::Range<usize>>,
+}
+
+pub fn clr_image(data: &[u8]) -> Option<ClrImage> {
+    let pe = Pe::parse(data)?;
+    let clr = pe.clr_header()?;
+    let (rva, size) = (u32_at(data, clr + 24)?, u32_at(data, clr + 28)?);
+    let resources = (rva != 0).then(|| pe.offset(rva)).flatten().map(|start| start..start + size as usize).filter(|range| range.end <= data.len());
+    Some(ClrImage { flags: u32_at(data, clr + 16)?, subsystem: u16_at(data, pe.header + 24 + 68)?, resources })
 }
 
 /// PE ヘッダーと CLR ヘッダーを読む。PE でなければ `None`。
@@ -325,12 +333,7 @@ pub fn check_launch(program: &Path) -> Result<Executable, String> {
     let executable = inspect(&data).ok_or_else(|| tr!("program is not an x86 / x64 executable: {path}", path = program.display()))?;
     let mine = Bits::of_this_process();
     if executable.bits != mine {
-        return Err(tr!(
-            "{program} runs as {bits}, but this engine is {engine}. Launch it with the {bits} netdbg.exe.",
-            program = program.display(),
-            bits = executable.bits.name(),
-            engine = mine.name()
-        ));
+        return Err(tr!("{program} runs as {bits}, but this engine is {engine}. Launch it with the {bits} netdbg.exe.", program = program.display(), bits = executable.bits.name(), engine = mine.name()));
     }
     Ok(executable)
 }
@@ -340,11 +343,7 @@ pub fn bits_of_process(process_id: u32) -> Result<Bits, String> {
     use crate::win32::{open_process_for_query, GetCurrentProcess, GetLastError, IsWow64Process};
     unsafe {
         let Some(process) = open_process_for_query(process_id) else {
-            return Err(tr!(
-                "Cannot open process {pid} (Win32 error {code}). Check that the number is right and that it runs as the same user.",
-                pid = process_id,
-                code = GetLastError()
-            ));
+            return Err(tr!("Cannot open process {pid} (Win32 error {code}). Check that the number is right and that it runs as the same user.", pid = process_id, code = GetLastError()));
         };
         let (mut target_is_wow64, mut engine_is_wow64) = (0, 0);
         let ok = IsWow64Process(process.raw(), &mut target_is_wow64) != 0 && IsWow64Process(GetCurrentProcess(), &mut engine_is_wow64) != 0;
@@ -408,12 +407,7 @@ pub fn primary_thread(process_id: u32) -> Option<u32> {
 pub fn check_attach(process_id: u32) -> Result<(), String> {
     let (target, mine) = (bits_of_process(process_id)?, Bits::of_this_process());
     if target != mine {
-        return Err(tr!(
-            "Process {pid} runs as {bits}, but this engine is {engine}. Attach with the {bits} netdbg.exe.",
-            pid = process_id,
-            bits = target.name(),
-            engine = mine.name()
-        ));
+        return Err(tr!("Process {pid} runs as {bits}, but this engine is {engine}. Attach with the {bits} netdbg.exe.", pid = process_id, bits = target.name(), engine = mine.name()));
     }
     Ok(())
 }

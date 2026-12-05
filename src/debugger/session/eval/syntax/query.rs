@@ -112,11 +112,7 @@ impl Parser<'_> {
                     let inner_key = self.conditional()?;
                     let keys = vec![inner, range_lambda(&variables, None, outer_key), single(&second, inner_key)];
                     // `into 変数` があれば GroupJoin で、結果の式から見えるのは、その変数（内側の要素の集まり）。
-                    let (method, joined) = if self.eat_word("into") {
-                        ("GroupJoin", self.designation().ok_or_else(|| tr!("Write a variable name after join … into."))?)
-                    } else {
-                        ("Join", second)
-                    };
+                    let (method, joined) = if self.eat_word("into") { ("GroupJoin", self.designation().ok_or_else(|| tr!("Write a variable name after join … into."))?) } else { ("Join", second) };
                     if self.eat_word("select") {
                         let selected = self.conditional()?;
                         Some(call(source.clone(), method, [keys, vec![range_lambda(&variables, Some(&joined), selected)]].concat()))
@@ -135,11 +131,7 @@ impl Parser<'_> {
                     }
                     let key = range_lambda(&variables, None, self.conditional()?);
                     // 値が範囲の変数そのものなら、キーだけを渡す（C# と同じ）。
-                    Some(if variables.len() == 1 && element == Expr::Name(variables[0].clone()) {
-                        call(source.clone(), "GroupBy", vec![key])
-                    } else {
-                        call(source.clone(), "GroupBy", vec![key, range_lambda(&variables, None, element)])
-                    })
+                    Some(if variables.len() == 1 && element == Expr::Name(variables[0].clone()) { call(source.clone(), "GroupBy", vec![key]) } else { call(source.clone(), "GroupBy", vec![key, range_lambda(&variables, None, element)]) })
                 }
                 "orderby" => {
                     self.eat_word("orderby");

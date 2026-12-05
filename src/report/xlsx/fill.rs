@@ -160,11 +160,8 @@ impl Links<'_> {
 /// テンプレートの .xlsx を、`root` の値で埋める。
 pub fn fill(template: &[u8], root: &Scope) -> Result<Vec<u8>, String> {
     let mut parts = Parts(zip::read(template)?);
-    let workbook_path = relationships(&parts.xml("_rels/.rels")?)
-        .into_iter()
-        .find(|(_, kind, _)| kind.ends_with("/officeDocument"))
-        .map(|(_, _, target)| resolve("", &target))
-        .ok_or_else(|| tr!("Not an Excel workbook (.xlsx): _rels/.rels has no workbook."))?;
+    let workbook_path =
+        relationships(&parts.xml("_rels/.rels")?).into_iter().find(|(_, kind, _)| kind.ends_with("/officeDocument")).map(|(_, _, target)| resolve("", &target)).ok_or_else(|| tr!("Not an Excel workbook (.xlsx): _rels/.rels has no workbook."))?;
     let workbook_dir = dir_of(&workbook_path).to_string();
     let workbook_rels_path = rels_path(&workbook_path);
     let mut workbook = parts.xml(&workbook_path)?;
@@ -323,10 +320,14 @@ pub fn fill(template: &[u8], root: &Scope) -> Result<Vec<u8>, String> {
         let drawing_path = drawing_relationship.as_ref().map(|(_, _, target)| resolve(dir_of(&output.source), target));
         if drawing_path.is_some() || !output.sheet.pictures.is_empty() {
             let (path, mut drawing, mut drawing_rels) = match &drawing_path {
-                Some(path) => (path.clone(), parts.xml(path)?, match parts.get(&rels_path(path)) {
-                    Some(_) => parts.xml(&rels_path(path))?,
-                    None => empty_rels(),
-                }),
+                Some(path) => (
+                    path.clone(),
+                    parts.xml(path)?,
+                    match parts.get(&rels_path(path)) {
+                        Some(_) => parts.xml(&rels_path(path))?,
+                        None => empty_rels(),
+                    },
+                ),
                 None => {
                     let path = format!("xl/drawings/dx_drawing_new{}.xml", next_id());
                     let nodes = xml::parse(EMPTY_DRAWING).expect("fixed XML");
@@ -489,7 +490,27 @@ const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/20
 /// `drawing` より後ろに来る部品（シートの部品の並びの決まり）。
 const AFTER_DRAWING: [&str; 9] = ["legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst"];
 /// `hyperlinks` より後ろに来る部品。
-const AFTER_HYPERLINKS: [&str; 19] = ["printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts"];
+const AFTER_HYPERLINKS: [&str; 19] = [
+    "printOptions",
+    "pageMargins",
+    "pageSetup",
+    "headerFooter",
+    "rowBreaks",
+    "colBreaks",
+    "customProperties",
+    "cellWatches",
+    "ignoredErrors",
+    "smartTags",
+    "drawing",
+    "legacyDrawing",
+    "legacyDrawingHF",
+    "drawingHF",
+    "picture",
+    "oleObjects",
+    "controls",
+    "webPublishItems",
+    "tableParts",
+];
 const EMPTY_DRAWING: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<xdr:wsDr xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"></xdr:wsDr>";
 
 /// 先頭のシートだけを選んでおく。
@@ -614,7 +635,12 @@ fn row_section(texts: &[Option<String>], row: u32) -> Result<Option<RowSection>,
                 }
             }
         }
-        return Err(tr!("The {{{{/{name}}}}} closing {{{{{kind}{name}}}}} on row {row} is not in a cell to its right on the same row (a repeated row opens and closes within one row).", row = row, kind = if inverted { '^' } else { '#' }, name = name));
+        return Err(tr!(
+            "The {{{{/{name}}}}} closing {{{{{kind}{name}}}}} on row {row} is not in a cell to its right on the same row (a repeated row opens and closes within one row).",
+            row = row,
+            kind = if inverted { '^' } else { '#' },
+            name = name
+        ));
     }
     Ok(None)
 }
@@ -650,7 +676,11 @@ fn fill_cell<'a>(text: &str, scopes: &mut Vec<&Scope<'a>>, links: &Links) -> Res
             Value::Bool(_) | Value::List(_) => Filled::Empty,
             value => {
                 let text = value.text();
-                if text.is_empty() { Filled::Empty } else { Filled::Text(text) }
+                if text.is_empty() {
+                    Filled::Empty
+                } else {
+                    Filled::Text(text)
+                }
             }
         });
     }
@@ -855,10 +885,13 @@ fn renumber(row: &Element, cells: &[Element], number: u32) -> Element {
 /// 収まらない文字があれば、続きの行に分ける（分けたセルは続きの印、ほかは空。続きの行の最初の値のセルには、
 /// その値と「（続き 2/3）」を書く）。
 fn split_cells<'a>(filled: &[Filled<'a>]) -> Vec<Vec<Filled<'a>>> {
-    let pieces: Vec<Option<Vec<String>>> = filled.iter().map(|f| match f {
-        Filled::Text(text) => Some(split_text(text, CELL_LIMIT)).filter(|p| p.len() > 1),
-        _ => None,
-    }).collect();
+    let pieces: Vec<Option<Vec<String>>> = filled
+        .iter()
+        .map(|f| match f {
+            Filled::Text(text) => Some(split_text(text, CELL_LIMIT)).filter(|p| p.len() > 1),
+            _ => None,
+        })
+        .collect();
     let count = pieces.iter().flatten().map(Vec::len).max().unwrap_or(1);
     let copy = |f: &Filled<'a>| match f {
         Filled::Keep => Filled::Keep,
@@ -978,7 +1011,10 @@ mod tests {
         assert!(item.contains("<c r=\"A3\" s=\"2\" t=\"inlineStr\"><is><t xml:space=\"preserve\">ui_invoke greetButton</t>") && item.contains("<c r=\"A5\" t=\"s\"><v>10</v></c>"), "操作 2 つで、以上は 5 行目");
         assert!(!item.contains("tabSelected") && sheets[0].1.contains("tabSelected=\"1\""), "先頭のシートだけを選ぶ");
         let workbook = entry(&entries, "xl/workbook.xml");
-        assert!(workbook.contains("<definedName name=\"_xlnm.Print_Titles\" localSheetId=\"1\">&#39;1-1&#39;!$1:$1</definedName><definedName name=\"_xlnm.Print_Titles\" localSheetId=\"2\">&#39;1-2&#39;!$1:$1</definedName>"), "印刷タイトルも複製: {workbook}");
+        assert!(
+            workbook.contains("<definedName name=\"_xlnm.Print_Titles\" localSheetId=\"1\">&#39;1-1&#39;!$1:$1</definedName><definedName name=\"_xlnm.Print_Titles\" localSheetId=\"2\">&#39;1-2&#39;!$1:$1</definedName>"),
+            "印刷タイトルも複製: {workbook}"
+        );
         assert!(workbook.contains("activeTab=\"0\""));
         assert!(!entries.iter().any(|(n, _)| n == "xl/calcChain.xml" || n == "xl/worksheets/sheet2.xml"), "計算の順の記録と、複製元は消す");
         let types = entry(&entries, "[Content_Types].xml");

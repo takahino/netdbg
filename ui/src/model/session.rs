@@ -110,10 +110,16 @@ pub struct TreeChanges {
 impl TreeChanges {
     pub fn from_body(body: &Value) -> TreeChanges {
         let texts = |key: &str, field: Option<&str>| {
-            body[key].as_array().into_iter().flatten().filter_map(|v| match field {
-                Some(field) => v[field].as_str(),
-                None => v.as_str(),
-            }).map(String::from).collect()
+            body[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| match field {
+                    Some(field) => v[field].as_str(),
+                    None => v.as_str(),
+                })
+                .map(String::from)
+                .collect()
         };
         TreeChanges { stop: body["stop"].as_u64().unwrap_or(0), compared: body["compared"] == true, changes: texts("changes", Some("text")), unread: texts("unread", None) }
     }
@@ -263,12 +269,7 @@ impl Session {
             }
             return;
         }
-        let entry = Module {
-            id,
-            name: module["name"].as_str().unwrap_or("").to_string(),
-            path: module["path"].as_str().unwrap_or("").to_string(),
-            symbols: module["symbolStatus"].as_str().unwrap_or("").to_string(),
-        };
+        let entry = Module { id, name: module["name"].as_str().unwrap_or("").to_string(), path: module["path"].as_str().unwrap_or("").to_string(), symbols: module["symbolStatus"].as_str().unwrap_or("").to_string() };
         match position {
             Some(at) => self.modules[at] = entry,
             None => self.modules.push(entry),
@@ -283,13 +284,7 @@ impl Session {
             }
             return;
         }
-        self.actions.push(Action {
-            id,
-            tool: body["tool"].as_str().unwrap_or("").to_string(),
-            arguments: body["arguments"].clone(),
-            time: body["time"].as_f64().unwrap_or(0.0),
-            finished: None,
-        });
+        self.actions.push(Action { id, tool: body["tool"].as_str().unwrap_or("").to_string(), arguments: body["arguments"].clone(), time: body["time"].as_f64().unwrap_or(0.0), finished: None });
         if self.actions.len() > MAX_ACTIONS {
             self.actions.remove(0);
         }

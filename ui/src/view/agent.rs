@@ -1,12 +1,11 @@
 //! AI（MCP）の操作の履歴。同じエンジンに AI がつないで行った操作（ブレークポイント、続行、式、画面の操作）を、
 //! 新しいものを下に並べる。場所を指す操作は、押すとそのソースを開く。
 
+use super::format::clock;
 use crate::actions;
 use crate::state::store;
 use crate::text;
-use super::format::clock;
 use leptos::prelude::*;
-
 
 #[component]
 pub fn AgentView() -> impl IntoView {

@@ -90,9 +90,7 @@ impl Pattern {
             Pattern::Null | Pattern::Discard | Pattern::Relational(..) | Pattern::TypeOrConstant(..) => false,
             Pattern::Not(inner) => inner.declares(),
             Pattern::And(left, right) | Pattern::Or(left, right) => left.declares() || right.declares(),
-            Pattern::Recursive { positional, members, designation, .. } => {
-                designation.is_some() || positional.as_deref().is_some_and(|items| items.iter().any(Pattern::declares)) || members.iter().any(|(_, pattern)| pattern.declares())
-            }
+            Pattern::Recursive { positional, members, designation, .. } => designation.is_some() || positional.as_deref().is_some_and(|items| items.iter().any(Pattern::declares)) || members.iter().any(|(_, pattern)| pattern.declares()),
             Pattern::List { items, designation, .. } => designation.is_some() || items.iter().any(Pattern::declares),
         }
     }
@@ -146,10 +144,7 @@ impl Statement {
             Statement::For { init, condition, step, body } => all(init, test) || condition.as_ref().is_some_and(|condition| condition.any(test)) || step.iter().any(|step| step.any(test)) || body.any(test),
             Statement::ForEach { source, body, .. } => source.any(test) || body.any(test),
             Statement::Switch(subject, sections) => {
-                subject.any(test)
-                    || sections.iter().any(|section| {
-                        section.labels.iter().flatten().any(|(pattern, guard)| pattern.any(test) || guard.as_ref().is_some_and(|guard| guard.any(test))) || all(&section.body, test)
-                    })
+                subject.any(test) || sections.iter().any(|section| section.labels.iter().flatten().any(|(pattern, guard)| pattern.any(test) || guard.as_ref().is_some_and(|guard| guard.any(test))) || all(&section.body, test))
             }
             Statement::Try { body, catches, finally } => {
                 all(body, test) || catches.iter().any(|handler| handler.filter.as_ref().is_some_and(|filter| filter.any(test)) || all(&handler.body, test)) || finally.as_deref().is_some_and(|finally| all(finally, test))

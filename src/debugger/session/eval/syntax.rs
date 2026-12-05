@@ -151,7 +151,6 @@ impl Parser<'_> {
         };
         Some(format!("{what}には、まだ対応していません。"))
     }
-
 }
 
 /// 式を読む。扱えない書き方は、何が扱えないかを伝える。
@@ -164,4 +163,3 @@ pub(in crate::debugger::session) fn parse(expression: &str) -> Result<Expr, Stri
         Some(_) => Err(parser.unsupported_here().unwrap_or_else(|| UNSUPPORTED.into())),
     }
 }
-

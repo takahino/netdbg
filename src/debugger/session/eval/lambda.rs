@@ -284,7 +284,17 @@ impl Session {
     /// `exact` なら、本体の型がデリゲートの戻り値の型と違うときに、変換を挟まずに断る（オーバーロードを選ぶときに、
     /// 戻り値の型がそのまま合うものを先に選ぶため）。戻り値は、節と、本体の型の名前。
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn lambda_expression(&mut self, thread: u32, depth: usize, parameters: &[(Option<TypeSyntax>, String)], body: &Expr, inputs: &[String], delegate: Option<&TypeShape>, outer: &[(String, ComPtr<ICorDebugValue>)], exact: bool) -> Result<(ComPtr<ICorDebugValue>, String), String> {
+    pub(super) fn lambda_expression(
+        &mut self,
+        thread: u32,
+        depth: usize,
+        parameters: &[(Option<TypeSyntax>, String)],
+        body: &Expr,
+        inputs: &[String],
+        delegate: Option<&TypeShape>,
+        outer: &[(String, ComPtr<ICorDebugValue>)],
+        exact: bool,
+    ) -> Result<(ComPtr<ICorDebugValue>, String), String> {
         if parameters.len() != inputs.len() {
             return Err(tr!("The lambda's parameter count ({count}) differs from the target delegate's ({expected}).", count = parameters.len(), expected = inputs.len()));
         }
@@ -895,7 +905,16 @@ impl Session {
 
     /// 型引数を書いた呼び出し（`w.Cast<char>()`）もできる `call_node`。`written` は、書かれた型引数（`System.Type`）。
     #[allow(clippy::too_many_arguments)]
-    fn call_node_with(&mut self, thread: u32, depth: usize, target: Option<ComPtr<ICorDebugValue>>, type_object: Option<ComPtr<ICorDebugValue>>, name: &str, written: &[ComPtr<ICorDebugValue>], arguments: Vec<ComPtr<ICorDebugValue>>) -> Result<ComPtr<ICorDebugValue>, String> {
+    fn call_node_with(
+        &mut self,
+        thread: u32,
+        depth: usize,
+        target: Option<ComPtr<ICorDebugValue>>,
+        type_object: Option<ComPtr<ICorDebugValue>>,
+        name: &str,
+        written: &[ComPtr<ICorDebugValue>],
+        arguments: Vec<ComPtr<ICorDebugValue>>,
+    ) -> Result<ComPtr<ICorDebugValue>, String> {
         let array = self.node_array(thread, depth, "System.Linq.Expressions.Expression", &arguments)?;
         let text = self.text(thread, name)?;
         let no_type_arguments = self.new_null(thread)?;

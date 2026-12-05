@@ -41,11 +41,8 @@ impl Session {
                     }
                 }
             }
-            let result = if default_on_left {
-                operators::binary_lifted(*op, &default_operand, other_nullable, &other_operand, other_nullable)?
-            } else {
-                operators::binary_lifted(*op, &other_operand, other_nullable, &default_operand, other_nullable)?
-            };
+            let result =
+                if default_on_left { operators::binary_lifted(*op, &default_operand, other_nullable, &other_operand, other_nullable)? } else { operators::binary_lifted(*op, &other_operand, other_nullable, &default_operand, other_nullable)? };
             self.lifted_value(thread, result)?
         })
     }
@@ -84,11 +81,10 @@ impl Session {
                     if let Some(result) = self.pointer_binary(thread, *op, &left_value, *left == Expr::Null, &right_value, *right == Expr::Null)? {
                         return Ok(result);
                     }
-                    let shift =matches!(op, BinaryOp::ShiftLeft | BinaryOp::ShiftRight | BinaryOp::ShiftRightUnsigned);
+                    let shift = matches!(op, BinaryOp::ShiftLeft | BinaryOp::ShiftRight | BinaryOp::ShiftRightUnsigned);
                     // 片方が null のリテラルで、もう片方が bool か参照型なら、使える + は文字列の連結だけ
                     // （`yes + null` は "True"、`boxed + null` は "42"。null は string になる）。
-                    let null_concat = *op == BinaryOp::Add
-                        && ((*right == Expr::Null && self.concatenates_with_null(&left_value, left_nullable)) || (*left == Expr::Null && self.concatenates_with_null(&right_value, right_nullable)));
+                    let null_concat = *op == BinaryOp::Add && ((*right == Expr::Null && self.concatenates_with_null(&left_value, left_nullable)) || (*left == Expr::Null && self.concatenates_with_null(&right_value, right_nullable)));
                     let concat = *op == BinaryOp::Add && (null_concat || self.string_typed(&left_value, &left_operand) || self.string_typed(&right_value, &right_operand));
                     // decimal と、null 許容の値・null・nint の組み合わせ。
                     if !concat {

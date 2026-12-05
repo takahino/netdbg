@@ -30,9 +30,7 @@ fn failed(what: &str, hr: HRESULT) -> String {
 unsafe fn check_version(host: &ComPtr<ICLRMetaHost>, program: &Path) -> Result<(), String> {
     let mut buffer = [0u16; 64];
     let mut length = buffer.len() as u32;
-    host.GetVersionFromFile(wide(&program.to_string_lossy()).as_ptr(), buffer.as_mut_ptr(), &mut length)
-        .ok()
-        .map_err(|hr| tr!("Cannot read the .NET Framework version that {program} needs ({code}).", program = program.display(), code = hr))?;
+    host.GetVersionFromFile(wide(&program.to_string_lossy()).as_ptr(), buffer.as_mut_ptr(), &mut length).ok().map_err(|hr| tr!("Cannot read the .NET Framework version that {program} needs ({code}).", program = program.display(), code = hr))?;
     let wanted = from_wide(&buffer);
     if !wanted.starts_with("v4.") {
         return Err(tr!("{program} is for the .NET Framework runtime {wanted}. Only .NET Framework 4 or later ({supported}) is supported.", program = program.display(), wanted = wanted, supported = VERSION_4));
@@ -69,9 +67,7 @@ pub fn create_debugger(program: Option<&Path>) -> Result<ComPtr<ICorDebug>, Stri
         }
 
         let mut raw = null_mut();
-        host.GetRuntime(wide(VERSION_4).as_ptr(), &ICLRRuntimeInfo::IID, &mut raw)
-            .ok()
-            .map_err(|hr| tr!("The .NET Framework 4 runtime is not found ({code}). Install .NET Framework 4.x.", code = hr))?;
+        host.GetRuntime(wide(VERSION_4).as_ptr(), &ICLRRuntimeInfo::IID, &mut raw).ok().map_err(|hr| tr!("The .NET Framework 4 runtime is not found ({code}). Install .NET Framework 4.x.", code = hr))?;
         let runtime = ComPtr::<ICLRRuntimeInfo>::from_raw(raw).ok_or_else(|| tr!("ICLRMetaHost::GetRuntime returned null"))?;
 
         let mut raw = null_mut();

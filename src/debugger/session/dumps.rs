@@ -10,9 +10,10 @@ use super::*;
 use crate::debugger::dump;
 
 /// ダンプで断る要求と、その理由。
-pub(super) const REFUSED_FOR_DUMPS: [&str; 12] =
-    ["continue", "next", "stepIn", "stepOut", "pause", "goto", "setVariable", "setExpression", "netdbg.applyChanges", "netdbg.freezeThread", "netdbg.makeObjectId", "netdbg.processUsage"];
-pub(super) fn read_only() -> String { tr!("A crash dump is read only. Continuing, stepping, evaluating functions and changing values are not possible.") }
+pub(super) const REFUSED_FOR_DUMPS: [&str; 12] = ["continue", "next", "stepIn", "stepOut", "pause", "goto", "setVariable", "setExpression", "netdbg.applyChanges", "netdbg.freezeThread", "netdbg.makeObjectId", "netdbg.processUsage"];
+pub(super) fn read_only() -> String {
+    tr!("A crash dump is read only. Continuing, stepping, evaluating functions and changing values are not possible.")
+}
 
 #[derive(Default)]
 pub(super) struct DumpState {
@@ -74,7 +75,15 @@ impl Session {
         // その番号のプロセスの見張りを始めてしまう）。
         self.deferred.push(("process", json!({ "name": name, "isLocalProcess": false, "startMethod": "attach", "dumpProcessId": opened.process_id })));
         let kind = if opened.framework { ".NET Framework" } else { ".NET" };
-        let bits = if std::mem::size_of::<usize>() == 4 { if opened.wow64 { "x86, written as a 64-bit dump" } else { "x86" } } else { "x64" };
+        let bits = if std::mem::size_of::<usize>() == 4 {
+            if opened.wow64 {
+                "x86, written as a 64-bit dump"
+            } else {
+                "x86"
+            }
+        } else {
+            "x64"
+        };
         self.deferred.push(("output", json!({ "category": "console", "output": format!("Opened the crash dump {path} ({kind}, {bits}). It is read only: the program cannot run, step or evaluate functions.\n") })));
         let stopped = self.dump_stop(opened.exception);
         self.deferred.push(stopped);

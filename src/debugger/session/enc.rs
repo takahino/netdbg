@@ -9,7 +9,16 @@
 //!   新しい版の位置を決め、`RemapFunction` で乗り換える。止まっていた行そのものを変えたときは乗り換えず、古いコードの
 //!   まま最後まで走らせる（次の呼び出しから新しいコード）。
 
+// 差分を Rust で作る道（D-113）。補助が無いときと、試験用の指定（`NETDBG_ENC_ENGINE`）があるときに使う（`engine.rs`）。
+mod compile;
+mod delta_writer;
+mod engine;
+mod il_writer;
+mod lines;
+mod slots;
+mod source;
 use super::*;
+use lines::{LineMap, LineUpdate};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
@@ -22,7 +31,8 @@ const FRAMEWORK_CAPABILITIES: &str = "Baseline AddMethodToExistingType AddStatic
 /// .NET 6 / 7。
 const NET6_CAPABILITIES: &str = "Baseline AddMethodToExistingType AddStaticFieldToExistingType AddInstanceFieldToExistingType NewTypeDefinition ChangeCustomAttributes UpdateParameters";
 /// .NET 8 から、ジェネリックの書き換えも。
-const NET8_CAPABILITIES: &str = "Baseline AddMethodToExistingType AddStaticFieldToExistingType AddInstanceFieldToExistingType NewTypeDefinition ChangeCustomAttributes UpdateParameters GenericUpdateMethod GenericAddMethodToExistingType GenericAddFieldToExistingType";
+const NET8_CAPABILITIES: &str =
+    "Baseline AddMethodToExistingType AddStaticFieldToExistingType AddInstanceFieldToExistingType NewTypeDefinition ChangeCustomAttributes UpdateParameters GenericUpdateMethod GenericAddMethodToExistingType GenericAddFieldToExistingType";
 
 pub(super) struct EncState {
     /// 起動の引数 `editAndContinue`（既定 true）。
@@ -32,6 +42,11 @@ pub(super) struct EncState {
     start_error: Option<String>,
     /// モジュール読み込み時に撮った `open`（補助の起動は `applyChanges` まで遅らせ、読み込みのコールバックを塞がない）。
     pending_opens: Vec<Value>,
+    /// 差分の基準のソース: （モジュールのパス、文書のパス）→ 中身。モジュールの読み込みの通知の中で読み、補助にも送る。
+    /// 差分を Rust で作る道（D-113）は、これと書き換えたソースを比べる。当てたら、当てたソースに置き換える。
+    baselines: HashMap<(String, String), Vec<u8>>,
+    /// エンジンの道で差分を当てたモジュールのパス。補助の道は使わない（補助の基準と、当てたコードがずれるため）。
+    engine_applied: HashSet<String>,
     /// 乗り換えの対応: （モジュールのパス、メソッドのトークン、古い版）→ 古い行 → 新しい行。
     remaps: HashMap<(String, u32, u32), Vec<(u32, u32)>>,
     /// 乗り換えないと決めた（スレッド、メソッド、古い版）。行の対応が無い、または `RemapFunction` が断った。系列点のたびに問い直さない。
@@ -42,15 +57,7 @@ pub(super) struct EncState {
 
 impl Default for EncState {
     fn default() -> EncState {
-        EncState {
-            enabled: true,
-            helper: None,
-            start_error: None,
-            pending_opens: Vec::new(),
-            remaps: HashMap::new(),
-            declined: HashSet::new(),
-            notified: HashSet::new(),
-        }
+        EncState { enabled: true, helper: None, start_error: None, pending_opens: Vec::new(), baselines: HashMap::new(), engine_applied: HashSet::new(), remaps: HashMap::new(), declined: HashSet::new(), notified: HashSet::new() }
     }
 }
 
@@ -60,6 +67,8 @@ impl EncState {
         self.helper = None;
         self.start_error = None;
         self.pending_opens.clear();
+        self.baselines.clear();
+        self.engine_applied.clear();
         self.remaps.clear();
         self.declined.clear();
         self.notified.clear();
@@ -217,11 +226,12 @@ impl Session {
         }
         // いまのソースの中身を、ここで読んで渡す。補助が読むのを待つと、そのあいだに利用者（や試験）が書き換えたソースを
         // 基準にしてしまう。モジュールの読み込みの通知の中なので、対象のコードはまだ動いていない。
-        let sources: Vec<Value> = module
-            .pdb
-            .as_ref()
-            .map(|pdb| pdb.documents.iter().filter_map(|path| Some(json!({ "path": path, "bytes": crate::base64::encode(&std::fs::read(path).ok()?) }))).collect())
-            .unwrap_or_default();
+        let mut sources = Vec::new();
+        for path in module.pdb.as_ref().map(|pdb| pdb.documents.as_slice()).unwrap_or_default() {
+            let Ok(bytes) = std::fs::read(path) else { continue };
+            sources.push(json!({ "path": path, "bytes": crate::base64::encode(&bytes) }));
+            self.enc.baselines.insert((module.path.clone(), path.clone()), bytes);
+        }
         request["sources"] = json!(sources);
         self.enc.pending_opens.push(request);
     }
@@ -294,15 +304,29 @@ impl Session {
         if let Some(process) = &running {
             unsafe { process.Stop(0) }.ok().map_err(|hr| failed(tr_str!("Stopping the target"), hr))?;
         }
-        if let Err(message) = self.ensure_enc_helper() {
-            if let Some(process) = &running {
-                unsafe { process.Continue(0) };
+        // 補助が使えれば補助の道。使えない（.NET SDK が無い、補助が無い）か、試験用の指定があれば、エンジンの道（D-113）。
+        let helper = if engine::forced() { Err(String::new()) } else { self.ensure_enc_helper() };
+        match helper {
+            Ok(()) => {
+                let capabilities = self.enc_capabilities();
+                for index in targets {
+                    if self.enc.engine_applied.contains(&self.modules[index].path) {
+                        outcome.raise("rude");
+                        outcome.messages.push(tr!("{module} was changed by the engine's own deltas, so the delta helper cannot continue from it. Restart debugging.", module = self.modules[index].path));
+                        continue;
+                    }
+                    self.apply_to_module(index, files.as_deref(), &capabilities, &mut outcome);
+                }
             }
-            return Err(message);
-        }
-        let capabilities = self.enc_capabilities();
-        for index in targets {
-            self.apply_to_module(index, files.as_deref(), &capabilities, &mut outcome);
+            Err(reason) => {
+                for index in targets {
+                    self.apply_with_engine(index, files.as_deref(), &mut outcome);
+                }
+                // エンジンの道で当てられなければ、補助を使えなかった理由も伝える（補助があれば当てられたかもしれない）。
+                if matches!(outcome.status, "rude" | "failed") && !reason.is_empty() {
+                    outcome.messages.push(reason);
+                }
+            }
         }
         if outcome.status.is_empty() {
             outcome.raise("noChanges");
@@ -424,23 +448,20 @@ impl Session {
         // 当てる前の PDB で、行のずれと乗り換えの対応を、メソッドに結びつける（補助の行は、前に当てたソースの行）。
         let updated: HashSet<u32> = reply.get("updatedMethods").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64).map(|t| t as u32).collect();
         let mut shifts = Vec::new();
-        for update in reply.get("lineUpdates").and_then(Value::as_array).into_iter().flatten() {
-            let (Some(file), Some(start), Some(end), Some(delta)) = (update["file"].as_str(), update["startLine"].as_u64(), update["endLine"].as_u64(), update["delta"].as_i64()) else { continue };
-            let Some(document) = pdb.find_document(file) else { continue };
-            for method in pdb.methods_between(document, start as u32, end as u32) {
+        for update in LineUpdate::from_reply(reply) {
+            let Some(document) = pdb.find_document(&update.file) else { continue };
+            for method in pdb.methods_between(document, update.start_line, update.end_line) {
                 if !updated.contains(&method) {
-                    shifts.push((method, delta as i32));
+                    shifts.push((method, update.delta));
                 }
             }
         }
         let mut remaps = Vec::new();
-        for map in reply.get("lineMaps").and_then(Value::as_array).into_iter().flatten() {
-            let (Some(file), Some(start), Some(end)) = (map["file"].as_str(), map["oldStartLine"].as_u64(), map["oldEndLine"].as_u64()) else { continue };
-            let Some(document) = pdb.find_document(file) else { continue };
-            let lines: Vec<(u32, u32)> = map["lines"].as_array().into_iter().flatten().filter_map(|pair| Some((pair.get(0)?.as_u64()? as u32, pair.get(1)?.as_u64()? as u32))).collect();
-            for method in pdb.methods_between(document, start as u32, end as u32) {
+        for map in LineMap::from_reply(reply) {
+            let Some(document) = pdb.find_document(&map.file) else { continue };
+            for method in pdb.methods_between(document, map.old_start_line, map.old_end_line) {
                 let version = unsafe { current_version(&module, method) };
-                remaps.push(((module_path.clone(), method, version), lines.clone()));
+                remaps.push(((module_path.clone(), method, version), map.lines.clone()));
             }
         }
 
@@ -525,11 +546,7 @@ impl Session {
         if self.config.as_ref().is_some_and(|config| config.framework) {
             return FRAMEWORK_CAPABILITIES.into();
         }
-        let major = self
-            .modules
-            .iter()
-            .find(|m| m.path.to_ascii_lowercase().ends_with("system.private.corelib.dll"))
-            .and_then(|m| Path::new(&m.path).parent()?.file_name()?.to_str()?.split('.').next()?.parse::<u32>().ok());
+        let major = self.modules.iter().find(|m| m.path.to_ascii_lowercase().ends_with("system.private.corelib.dll")).and_then(|m| Path::new(&m.path).parent()?.file_name()?.to_str()?.split('.').next()?.parse::<u32>().ok());
         match major {
             Some(6 | 7) => NET6_CAPABILITIES.into(),
             _ => NET8_CAPABILITIES.into(),
@@ -611,6 +628,18 @@ impl Session {
     }
 }
 
+/// 差分を Rust で作る道（D-113）の基準のソース。デバッグを始めたときに読めなかったものと、PDB のハッシュと合わないもの
+/// （ビルドのあとに書き換えてからデバッグを始めた。PDB の行とソースがずれている）は断る。PDB にハッシュが無ければ使う
+/// （補助と同じ）。
+fn checked_baseline<'a>(pdb: &crate::debugger::pdb::Pdb, document: &str, bytes: Option<&'a [u8]>) -> Result<&'a [u8], String> {
+    let bytes = bytes.ok_or_else(|| tr!("{path} could not be read when debugging started, so its changes cannot be applied.", path = document))?;
+    let row = pdb.find_document(document).ok_or_else(|| tr!("{path} is not a source of this module.", path = document))?;
+    if pdb.source_matches(row, bytes) == Some(false) {
+        return Err(tr!("{path} was changed after the build, so its lines do not match the symbols. Rebuild and restart debugging.", path = document));
+    }
+    Ok(bytes)
+}
+
 /// メソッドのいまの版（当てた差分の数で増える）。
 unsafe fn current_version(module: &ComPtr<ICorDebugModule>, token: u32) -> u32 {
     let Ok(function) = take::<ICorDebugFunction>("GetFunctionFromToken", |out| module.GetFunctionFromToken(token, out)) else { return crate::debugger::pdb::LATEST };
@@ -631,6 +660,19 @@ fn describe_problem(problem: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ビルドしたときのソースは基準になり、ビルドのあとに書き換えたソースと、読めなかったソースは断る。
+    #[test]
+    fn a_baseline_must_be_the_source_of_the_build() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/enc");
+        let pdb = crate::debugger::pdb::Pdb::open(&dir.join("EncTarget.pdb")).unwrap();
+        let document = pdb.documents.iter().find(|d| d.ends_with("Program.cs")).unwrap().clone();
+        let (built, edited) = (std::fs::read(dir.join("Program.cs.txt")).unwrap(), std::fs::read(dir.join("Program.1.cs.txt")).unwrap());
+        assert_eq!(checked_baseline(&pdb, &document, Some(&built)), Ok(&built[..]));
+        assert!(checked_baseline(&pdb, &document, Some(&edited)).is_err());
+        assert!(checked_baseline(&pdb, &document, None).is_err());
+        assert!(checked_baseline(&pdb, "other.cs", Some(&built)).is_err());
+    }
 
     #[test]
     fn a_stronger_outcome_wins() {

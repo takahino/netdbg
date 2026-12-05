@@ -6,9 +6,9 @@
 //!   DAP のクライアントにも書く（VS Code の画面が AI の操作についてくる）。
 //! - 対象の出来事（ICorDebug のコールバック、出力）: 本体に渡し、出来事を両方の IF に伝える。
 
+use super::changes::{self, TreeChanges};
 use super::dap::DapClient;
 use super::mcp::{self, Backend};
-use super::changes::{self, TreeChanges};
 use super::report::{self, TestRecorder};
 use super::ClientInput;
 use crate::debugger::engine::{Engine, Flow, Reply};

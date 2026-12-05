@@ -221,12 +221,7 @@ impl Session {
         let version = frame_version(frame);
         let recorded = module.pdb.as_ref().map(|pdb| pdb.awaits(token, version).to_vec()).unwrap_or_default();
         let awaits = if recorded.is_empty() { super::stepping::runtime_async_awaits(&il, metadata) } else { recorded };
-        let span_end = module
-            .pdb
-            .as_ref()
-            .and_then(|pdb| pdb.statement_span(token, version, offset))
-            .and_then(|(_, end)| end)
-            .unwrap_or(u32::MAX);
+        let span_end = module.pdb.as_ref().and_then(|pdb| pdb.statement_span(token, version, offset)).and_then(|(_, end)| end).unwrap_or(u32::MAX);
         awaits
             .into_iter()
             .filter(|await_| offset < await_.resume_offset && (await_.yield_offset < span_end || await_.yield_offset.saturating_sub(offset) <= 48))
@@ -346,10 +341,7 @@ impl Session {
     fn frame_is_runtime_async(&self, frame: &ComPtr<ICorDebugFrame>) -> bool {
         let mut token = 0u32;
         unsafe { frame.GetFunctionToken(&mut token) };
-        unsafe { self.frame_module(frame) }
-            .and_then(|module| module.metadata())
-            .and_then(|metadata| metadata.method_name(token))
-            .is_some_and(|name| name.contains("AsyncHelpers") || name.contains("RuntimeAsync") || name.contains(".Continuation"))
+        unsafe { self.frame_module(frame) }.and_then(|module| module.metadata()).and_then(|metadata| metadata.method_name(token)).is_some_and(|name| name.contains("AsyncHelpers") || name.contains("RuntimeAsync") || name.contains(".Continuation"))
     }
 
     /// ランタイムのフレームが持つ続きの番地。`this` が `Continuation` ならその番地。
@@ -398,9 +390,7 @@ fn native_ip_is_runtime(session: &Session, walk: &ComPtr<ICorDebugStackWalk>) ->
         return false;
     }
     let Some(ip) = crate::win32::context_ip(&context).filter(|&ip| ip != 0) else { return false };
-    crate::win32::process_module_ranges(process_id).iter().any(|module| {
-        ip >= module.base && ip < module.base + module.size && matches!(module.name.to_ascii_lowercase().as_str(), "coreclr.dll" | "clr.dll")
-    })
+    crate::win32::process_module_ranges(process_id).iter().any(|module| ip >= module.base && ip < module.base + module.size && matches!(module.name.to_ascii_lowercase().as_str(), "coreclr.dll" | "clr.dll"))
 }
 
 /// いまのフレームの this レジスターと、スタックの先頭の数語。続きの番地の候補にする。

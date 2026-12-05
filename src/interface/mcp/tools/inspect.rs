@@ -92,11 +92,18 @@ fn stack_trace(ctx: &mut Context, arguments: &Value) -> io::Result<Result<Value,
     };
     let levels = arguments.get("levels").and_then(Value::as_u64).unwrap_or(20).clamp(1, 200);
     Ok(ctx.request("stackTrace", json!({ "threadId": thread, "startFrame": 0, "levels": levels }))?.map(|trace| {
-        let frames: Vec<Value> = trace.get("stackFrames").and_then(Value::as_array).into_iter().flatten().enumerate().map(|(index, frame)| {
-            let mut summary = frame_summary(frame);
-            summary["index"] = json!(index);
-            summary
-        }).collect();
+        let frames: Vec<Value> = trace
+            .get("stackFrames")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .map(|(index, frame)| {
+                let mut summary = frame_summary(frame);
+                summary["index"] = json!(index);
+                summary
+            })
+            .collect();
         json!({ "threadId": thread, "frames": frames, "totalFrames": trace.get("totalFrames") })
     }))
 }
@@ -159,9 +166,7 @@ fn evaluate(ctx: &mut Context, arguments: &Value) -> io::Result<Result<Value, St
         Ok(frame) => frame,
         Err(e) => return Ok(Err(e)),
     };
-    Ok(ctx.request("evaluate", json!({ "expression": expression, "frameId": frame, "context": "repl" }))?.map(|body| {
-        json!({ "result": body.get("result"), "type": body.get("type"), "variablesReference": body.get("variablesReference") })
-    }))
+    Ok(ctx.request("evaluate", json!({ "expression": expression, "frameId": frame, "context": "repl" }))?.map(|body| json!({ "result": body.get("result"), "type": body.get("type"), "variablesReference": body.get("variablesReference") })))
 }
 
 fn set_variable(ctx: &mut Context, arguments: &Value) -> io::Result<Result<Value, String>> {
@@ -205,7 +210,9 @@ fn stop_context(ctx: &mut Context, arguments: &Value) -> io::Result<Result<Value
     };
     if context.get("reason").and_then(Value::as_str) == Some("exception") {
         context["exception"] = match ctx.request("exceptionInfo", json!({ "threadId": thread }))? {
-            Ok(info) => json!({ "type": info.get("exceptionId"), "description": info.get("description"), "message": info.pointer("/details/message"), "stackTrace": info.pointer("/details/stackTrace"), "inner": info.pointer("/details/innerException/0/message") }),
+            Ok(info) => {
+                json!({ "type": info.get("exceptionId"), "description": info.get("description"), "message": info.pointer("/details/message"), "stackTrace": info.pointer("/details/stackTrace"), "inner": info.pointer("/details/innerException/0/message") })
+            }
             Err(e) => json!(e),
         };
     }

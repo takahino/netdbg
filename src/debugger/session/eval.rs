@@ -46,7 +46,7 @@ mod method_group;
 mod names;
 mod patterns;
 mod pointers;
-mod syntax;
+pub(super) mod syntax;
 mod targeted;
 mod types;
 mod userops;
@@ -75,7 +75,22 @@ fn dotted_name(expr: &Expr) -> Option<String> {
 fn repeatable(expr: &Expr) -> bool {
     match expr {
         // 呼び出しと代入は、実行すると何かが変わる。
-        Expr::Call(..) | Expr::Assign(..) | Expr::Increment { .. } | Expr::New { .. } | Expr::NewArray { .. } | Expr::Named(..) | Expr::Generic(..) | Expr::Anonymous(..) | Expr::Out(..) | Expr::Lambda(..) | Expr::TargetNew { .. } | Expr::Collection { .. } | Expr::Throw(_) | Expr::Block(_) | Expr::Await(_) | Expr::Async(_) => false,
+        Expr::Call(..)
+        | Expr::Assign(..)
+        | Expr::Increment { .. }
+        | Expr::New { .. }
+        | Expr::NewArray { .. }
+        | Expr::Named(..)
+        | Expr::Generic(..)
+        | Expr::Anonymous(..)
+        | Expr::Out(..)
+        | Expr::Lambda(..)
+        | Expr::TargetNew { .. }
+        | Expr::Collection { .. }
+        | Expr::Throw(_)
+        | Expr::Block(_)
+        | Expr::Await(_)
+        | Expr::Async(_) => false,
         Expr::NewMatrix { .. } | Expr::Nested(_) | Expr::Deconstruct(..) | Expr::StackAlloc(_) => false,
         Expr::AddressOf(inner) | Expr::Dereference(inner) => repeatable(inner),
         Expr::Utf16(_) | Expr::Utf8(_) => true,
@@ -113,7 +128,11 @@ enum ResolvedType {
     String,
     Object,
     /// メタデータにある型。
-    Named { module: usize, row: u32, kind: TypeKind },
+    Named {
+        module: usize,
+        row: u32,
+        kind: TypeKind,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -146,9 +165,16 @@ enum Current {
     Value(ComPtr<ICorDebugValue>),
     /// null 許容の値型（`int?`）の計算の結果。値は中身の型（`int`）で持ち、型だけが `int?`。
     Nullable(ComPtr<ICorDebugValue>),
-    Type { module: usize, row: u32 },
+    Type {
+        module: usize,
+        row: u32,
+    },
     /// 型引数を付けたジェネリック型（`Comparer<int>`）。静的メンバーを読むのに使う。
-    Generic { module: usize, row: u32, arguments: Vec<ComPtr<ICorDebugType>> },
+    Generic {
+        module: usize,
+        row: u32,
+        arguments: Vec<ComPtr<ICorDebugType>>,
+    },
     /// まだ型にも値にもなっていない名前の並び（`System.Collections`）。
     Namespace(String),
     /// 値を返さないメソッドを呼んだ結果。
@@ -164,7 +190,11 @@ pub(super) enum Evaluated {
     Void,
     /// ポインター（`p + 1`、`&x`）。表示は netcoredbg のポインターの変数と同じく、値の欄に指す先、型の欄にポインターの型。
     /// `target` は指す先（null と void* は `None`）。
-    Pointer { type_name: String, target: Option<ComPtr<ICorDebugValue>>, address: u64 },
+    Pointer {
+        type_name: String,
+        target: Option<ComPtr<ICorDebugValue>>,
+        address: u64,
+    },
 }
 
 impl Session {
@@ -329,7 +359,9 @@ impl Session {
             Expr::Tuple(items) => Current::Value(self.create_tuple(thread, depth, items)?),
             Expr::Anonymous(members) => Current::Value(self.create_anonymous(thread, depth, members)?),
             Expr::Out(_) => return Err(tr!("out / ref can be written only as call arguments.")),
-            Expr::TargetNew { .. } | Expr::Collection { .. } => return Err(tr!("new(…) without a type and collection expressions ([…]) can be written only where the type is known from the argument, the assignment target or a cast (as in C#, they have no type of their own).")),
+            Expr::TargetNew { .. } | Expr::Collection { .. } => {
+                return Err(tr!("new(…) without a type and collection expressions ([…]) can be written only where the type is known from the argument, the assignment target or a cast (as in C#, they have no type of their own)."))
+            }
             Expr::DefaultLiteral => return Err(tr!("default without a type can be written only where the type is known from the other operand or the assignment target (elsewhere write default(type)).")),
             Expr::Lambda(..) => return Err(tr!("Write a lambda as an argument of a method that takes a delegate, or as a cast to a delegate type ((Func<int, int>)(x => x)).")),
             Expr::FromEnd(_) | Expr::Range(..) => return Err(tr!("^ and ranges (..) can be written only inside an index.")),
@@ -534,6 +566,4 @@ impl Session {
         let (inputs, _) = self.delegate_signature_of(thread, depth, &shape).ok_or_else(|| tr!("{type} is not a delegate type a lambda can be converted to.", type = ty.name))?;
         self.compile_lambda(thread, depth, parameters, body, &inputs, Some(&shape), false).map(|(compiled, _)| compiled)
     }
-
 }
-

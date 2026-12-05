@@ -293,7 +293,16 @@ impl Session {
     /// 置き場所は、要素 1 個の配列の要素（ランタイムは、場所を持つ値を参照で渡す。対象の中で作っただけの値は、
     /// 場所を持たない）。`explicit` は、`this` を除いた引数の数。
     #[allow(clippy::too_many_arguments, reason = "式の評価の関数は (thread, depth) を先頭に取る約束。束ねると評価の全部のシグネチャが変わる (2026-11-18 の整理で見送った)")]
-    pub(super) fn run_call_with_outs(&mut self, thread: u32, depth: usize, callable: &Callable, mut arguments: Vec<ComPtr<ICorDebugValue>>, explicit: usize, shown: &str, outs: &[(usize, syntax::OutTarget)]) -> Result<Option<ComPtr<ICorDebugValue>>, String> {
+    pub(super) fn run_call_with_outs(
+        &mut self,
+        thread: u32,
+        depth: usize,
+        callable: &Callable,
+        mut arguments: Vec<ComPtr<ICorDebugValue>>,
+        explicit: usize,
+        shown: &str,
+        outs: &[(usize, syntax::OutTarget)],
+    ) -> Result<Option<ComPtr<ICorDebugValue>>, String> {
         if outs.is_empty() {
             return self.run_call(thread, callable, &arguments, shown);
         }
@@ -479,9 +488,8 @@ impl Session {
             }
             // 値の型の型引数と、インターフェイスの型引数が違う形（`Select` の結果の `ArraySelectIterator<int, int>` を
             // `IEnumerable<int>` として、など）。対象のリフレクションで、そのインターフェイスとしての型引数を調べる。
-            (0..shape.arguments.len()).all(|position| {
-                self.generic_argument_of(thread, argument, Some(shape), shape.arguments.len(), position).is_some_and(|found| same_type(&unsafe { value::type_name(&found, &self.modules) }, &shape.arguments[position]))
-            })
+            (0..shape.arguments.len())
+                .all(|position| self.generic_argument_of(thread, argument, Some(shape), shape.arguments.len(), position).is_some_and(|found| same_type(&unsafe { value::type_name(&found, &self.modules) }, &shape.arguments[position])))
         })
     }
 
@@ -604,7 +612,13 @@ impl Session {
         match kind {
             ArgumentKind::Null => {}
             ArgumentKind::Primitive(given) => {
-                let number = if given == element { argument.clone() } else if given == ELEMENT_TYPE_I4 { self.widened(thread, argument, element).ok_or(())? } else { return Err(()) };
+                let number = if given == element {
+                    argument.clone()
+                } else if given == ELEMENT_TYPE_I4 {
+                    self.widened(thread, argument, element).ok_or(())?
+                } else {
+                    return Err(());
+                };
                 let slot = unsafe { value::field(&inner, &self.modules, "value") }.ok_or(())?;
                 self.write(thread, &slot, &number).map_err(|_| ())?;
                 let flag = unsafe { value::field(&inner, &self.modules, "hasValue") }.ok_or(())?;

@@ -166,10 +166,7 @@ impl Session {
             let eval2: ComPtr<ICorDebugEval2> = eval.cast().map_err(|hr| failed(tr_str!("Getting ICorDebugEval2"), hr))?;
             let mut type_arguments: Vec<*mut c_void> = callable.type_arguments.iter().map(|t| t.as_raw()).collect();
             let mut raw_arguments: Vec<*mut c_void> = arguments.iter().map(|a| a.as_raw()).collect();
-            eval2
-                .NewParameterizedObject(callable.function.as_raw(), type_arguments.len() as u32, type_arguments.as_mut_ptr(), raw_arguments.len() as u32, raw_arguments.as_mut_ptr())
-                .ok()
-                .map_err(|hr| start_failed(tr_str!("Creating the object"), hr))
+            eval2.NewParameterizedObject(callable.function.as_raw(), type_arguments.len() as u32, type_arguments.as_mut_ptr(), raw_arguments.len() as u32, raw_arguments.as_mut_ptr()).ok().map_err(|hr| start_failed(tr_str!("Creating the object"), hr))
         })?;
         created.ok_or_else(|| EvalFailure::Message(tr!("Could not create the object.")))
     }

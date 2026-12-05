@@ -38,7 +38,13 @@ impl Session {
                         None => return Err(tr!("The two sides of the conditional operator cannot be made one type (cast one of them).")),
                     }
                 }
-                _ => if lifted { Current::Nullable(value) } else { Current::Value(value) },
+                _ => {
+                    if lifted {
+                        Current::Nullable(value)
+                    } else {
+                        Current::Value(value)
+                    }
+                }
             }
         })
     }
@@ -46,7 +52,6 @@ impl Session {
     /// `左 ?? 右`。
     pub(super) fn eval_coalesce(&mut self, thread: u32, depth: usize, left: &Expr, right: &Expr) -> Result<Current, String> {
         Ok({
-
             let current = self.evaluate_node(thread, depth, left)?;
             let lifted = matches!(current, Current::Nullable(_));
             let value = self.value_of(current)?;
@@ -89,7 +94,11 @@ impl Session {
                         None if left_type.kind == Kind::Null => right_type.clone(),
                         None => return Err(tr!("The two sides of ?? cannot be made one type.")),
                     };
-                    if is_null { self.convert_to(thread, right_value, &right_type, &result)? } else { self.convert_to(thread, inner, &left_type.underlying(), &result)? }
+                    if is_null {
+                        self.convert_to(thread, right_value, &right_type, &result)?
+                    } else {
+                        self.convert_to(thread, inner, &left_type.underlying(), &result)?
+                    }
                 }
                 Some(other) => other,
                 None => Current::Value(inner),
@@ -159,7 +168,11 @@ impl Session {
             }
             // `(int?)x` の型は int?。値は int のまま持つ。
             let to_nullable_value = ty.nullable && !ty.array && unsafe { value::argument_kind(&converted) } != ArgumentKind::Null;
-            if to_nullable_value { Current::Nullable(converted) } else { Current::Value(converted) }
+            if to_nullable_value {
+                Current::Nullable(converted)
+            } else {
+                Current::Value(converted)
+            }
         })
     }
 

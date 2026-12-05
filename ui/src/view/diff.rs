@@ -19,19 +19,24 @@ pub fn DiffView() -> impl IntoView {
     };
     let rows = move || {
         let retest_only = store.diff_retest_only.get();
-        store.diff.with(|body| body.as_ref().map(|b| diff::rows(b, retest_only)).unwrap_or_default()).into_iter().map(|row| {
-            let (mark, title) = row.mark();
-            let place = row.source.clone();
-            let clickable = place.is_some();
-            view! {
-                <tr class:retest=row.retest class:clickable=clickable on:click=move |_| { if let Some((path, line)) = place.clone() { actions::open_source(store, path, line) } }>
-                    <td><span class=format!("badge diff-{}", row.kind)>{row.kind_text()}</span></td>
-                    <td class="diff-mark" title=title>{mark}</td>
-                    <td class="method">{row.method.clone()}</td>
-                    <td class="assembly">{row.assembly.clone()}</td>
-                </tr>
-            }
-        }).collect::<Vec<_>>()
+        store
+            .diff
+            .with(|body| body.as_ref().map(|b| diff::rows(b, retest_only)).unwrap_or_default())
+            .into_iter()
+            .map(|row| {
+                let (mark, title) = row.mark();
+                let place = row.source.clone();
+                let clickable = place.is_some();
+                view! {
+                    <tr class:retest=row.retest class:clickable=clickable on:click=move |_| { if let Some((path, line)) = place.clone() { actions::open_source(store, path, line) } }>
+                        <td><span class=format!("badge diff-{}", row.kind)>{row.kind_text()}</span></td>
+                        <td class="diff-mark" title=title>{mark}</td>
+                        <td class="method">{row.method.clone()}</td>
+                        <td class="assembly">{row.assembly.clone()}</td>
+                    </tr>
+                }
+            })
+            .collect::<Vec<_>>()
     };
     view! {
         <div class="diff">

@@ -1,6 +1,9 @@
 // Speed comparison inside VS Code: the C# extension's debugger (vsdbg, the debugger of Visual Studio's family) against
 // netdbg (through the netdbg extension), over the same requests sent with DebugSession.customRequest.
 // Both go through VS Code the same way; VS Code's own requests after each stop are let finish before measuring.
+// Engines take turns within a run. Each scenario keeps the median and the min/max across runs.
+// `configurationDone → stopped` is the adapter's own clock (the message is sent, then the stopped event comes back),
+// which leaves out VS Code's work before the program is released. The other times include that hop.
 // vsdbg is x64 only, so the targets are the x64 builds. Run by tests/bench/vscode.ps1 (VS Code's --extensionTestsPath).
 //
 // Environment: BENCH_ROOT (the netdbg repository), BENCH_OUT (result JSON), BENCH_RUNS (default 5),
@@ -17,9 +20,10 @@ const runs = Number(process.env.BENCH_RUNS || 5);
 const repeat = Number(process.env.BENCH_REPEAT || 20);
 const engines = (process.env.BENCH_ENGINES || 'vsdbg,new').split(',');
 
+const apps = process.env.BENCH_APPS || path.join(root, 'target', 'apps', 'x64');
 const targets = [
-    { label: 'net10 x64', program: path.join(root, 'target', 'apps', 'x64', 'Console', 'SmokeConsole.exe'), vsdbgType: 'coreclr' },
-    { label: 'net48 x64', program: path.join(root, 'target', 'apps', 'x64', 'Console48', 'SmokeConsole48.exe'), vsdbgType: 'clr' },
+    { label: 'net10 x64', program: path.join(apps, 'Console', 'SmokeConsole.exe'), vsdbgType: 'coreclr' },
+    { label: 'net48 x64', program: path.join(apps, 'Console48', 'SmokeConsole48.exe'), vsdbgType: 'clr' },
 ];
 
 /** The process names of each engine (for its memory). */
@@ -38,7 +42,7 @@ function markerLine(marker) {
 const sessions = new Map();
 function state(id) {
     if (!sessions.has(id)) {
-        sessions.set(id, { events: [], waiters: [], last: performance.now() });
+        sessions.set(id, { events: [], waiters: [], last: performance.now(), inflight: new Map(), marks: {} });
     }
     return sessions.get(id);
 }
@@ -46,11 +50,17 @@ vscode.debug.registerDebugAdapterTrackerFactory('*', {
     createDebugAdapterTracker(session) {
         const s = state(session.id);
         return {
-            onWillReceiveMessage: () => {
+            onWillReceiveMessage: (m) => {
                 s.last = performance.now();
+                if (m && m.type === 'request' && m.command === 'configurationDone') {
+                    s.marks.config = performance.now();
+                }
             },
             onDidSendMessage: (m) => {
                 s.last = performance.now();
+                if (m.type === 'event' && m.event === 'stopped' && s.marks.stop == null) {
+                    s.marks.stop = performance.now();
+                }
                 if (m.type !== 'event') {
                     return;
                 }
@@ -151,8 +161,10 @@ async function startStopped(engine, target, breakpoints) {
     const session = await sessionStarted;
     const stop = await waitEvent(session.id, 'stopped');
     const elapsed = now() - started;
+    const marks = state(session.id).marks;
+    const configuredToStop = marks.stop != null && marks.config != null ? marks.stop - marks.config : null;
     await settle(session.id);
-    return { session, threadId: stop.body.threadId, elapsed };
+    return { session, threadId: stop.body.threadId, elapsed, configuredToStop };
 }
 
 async function end(session) {
@@ -172,8 +184,9 @@ async function end(session) {
 
 async function inspectSession(engine, target) {
     const result = {};
-    const { session, threadId, elapsed } = await startStopped(engine, target, [{ line: markerLine('values') }]);
+    const { session, threadId, elapsed, configuredToStop } = await startStopped(engine, target, [{ line: markerLine('values') }]);
     result['start → first stop'] = elapsed;
+    result['configurationDone → stopped'] = configuredToStop;
     try {
         const frames = (await session.customRequest('stackTrace', { threadId, startFrame: 0, levels: 20 })).stackFrames;
         const frameId = frames[0].id;
@@ -239,11 +252,18 @@ async function conditionSession(engine, target) {
     return { 'start → stop at a conditional breakpoint (i == 2)': elapsed };
 }
 
-const median = (values) => {
-    const sorted = [...values].sort((a, b) => a - b);
+const round1 = (n) => Math.round(n * 10) / 10;
+
+function summarize(values) {
+    const nums = values.filter((v) => typeof v === 'number');
+    if (!nums.length) {
+        return null;
+    }
+    const sorted = [...nums].sort((a, b) => a - b);
     const middle = Math.floor(sorted.length / 2);
-    return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-};
+    const median = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    return { median: round1(median), min: round1(sorted[0]), max: round1(sorted[sorted.length - 1]), samples: nums.map(round1) };
+}
 
 async function run() {
     const log = (line) => fs.appendFileSync(process.env.BENCH_OUT + '.log', line + '\n');
@@ -275,16 +295,20 @@ async function measure(log) {
         for (const engine of engines) {
             log(`${target.label} ${engine}: warm-up`);
             await inspectSession(engine, target);
-            const all = [];
-            for (let i = 0; i < runs; i++) {
-                all.push({ ...(await inspectSession(engine, target)), ...(await stepSession(engine, target)), ...(await conditionSession(engine, target)) });
+        }
+        const all = Object.fromEntries(engines.map((engine) => [engine, []]));
+        for (let i = 0; i < runs; i++) {
+            const turn = i % engines.length;
+            const order = engines.slice(turn).concat(engines.slice(0, turn));
+            for (const engine of order) {
+                all[engine].push({ ...(await inspectSession(engine, target)), ...(await stepSession(engine, target)), ...(await conditionSession(engine, target)) });
                 log(`${target.label} ${engine}: run ${i + 1}/${runs}`);
             }
-            results[target.label] ??= {};
-            results[target.label][engine] = Object.fromEntries(Object.keys(all[0]).map((k) => {
-                const values = all.map((r) => r[k]).filter((v) => typeof v === 'number');
-                return [k, values.length ? Math.round(median(values) * 10) / 10 : null];
-            }));
+        }
+        results[target.label] ??= {};
+        for (const engine of engines) {
+            const keys = Object.keys(all[engine][0]);
+            results[target.label][engine] = Object.fromEntries(keys.map((k) => [k, summarize(all[engine].map((r) => r[k]))]));
         }
     }
     vscode.debug.removeBreakpoints(vscode.debug.breakpoints);

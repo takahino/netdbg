@@ -199,11 +199,14 @@ fn item_scope(index: usize, count: usize, item: &Item) -> Scope<'_> {
                 .text("time", operation.time.clone())
                 .text("actor", operation.actor.label())
                 .text("text", operation.text.clone())
-                .text("actorClass", match operation.actor {
-                    Actor::Ai => "who-ai",
-                    Actor::Hand => "who-hand",
-                    Actor::Note => "",
-                })
+                .text(
+                    "actorClass",
+                    match operation.actor {
+                        Actor::Ai => "who-ai",
+                        Actor::Hand => "who-hand",
+                        Actor::Note => "",
+                    },
+                )
                 .text("rowClass", if operation.actor == Actor::Note { "note" } else { "" })
                 .set("spotPicture", image(&operation.marked))
                 .set("afterPicture", image(&operation.picture));
@@ -226,16 +229,22 @@ fn item_scope(index: usize, count: usize, item: &Item) -> Scope<'_> {
         .text("id", item.id.clone())
         .text("title", item.title.clone())
         .text("result", item.result.clone().unwrap_or_else(|| tr!("In progress")))
-        .text("resultClass", match item.result.as_deref() {
-            Some("OK") => "ok",
-            Some("NG") => "ng",
-            _ => "open",
-        })
-        .text("stateClass", match item.result.as_deref() {
-            Some("OK") => "passed",
-            Some("NG") => "failed",
-            _ => "",
-        })
+        .text(
+            "resultClass",
+            match item.result.as_deref() {
+                Some("OK") => "ok",
+                Some("NG") => "ng",
+                _ => "open",
+            },
+        )
+        .text(
+            "stateClass",
+            match item.result.as_deref() {
+                Some("OK") => "passed",
+                Some("NG") => "failed",
+                _ => "",
+            },
+        )
         .text("note", item.note.clone())
         .text("started", item.started.clone())
         .text("ended", item.ended.clone().unwrap_or_default())

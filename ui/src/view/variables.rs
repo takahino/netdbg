@@ -1,10 +1,10 @@
 //! 変数の木と、ウォッチ。
 
+use super::format::text_of;
 use crate::actions;
 use crate::model::variables::{self, Path};
 use crate::state::store;
 use crate::text;
-use super::format::text_of;
 use leptos::html::Input;
 use leptos::prelude::*;
 
@@ -160,53 +160,59 @@ pub fn WatchView() -> impl IntoView {
     let draft = RwSignal::new(String::new());
     let rows = move || {
         let current = editing.get();
-        store.watches.get().into_iter().enumerate().map(|(index, watch)| {
-            let (value, failed) = match &watch.result {
-                Some(Ok(value)) => (value.clone(), false),
-                Some(Err(message)) => (message.clone(), true),
-                None => (String::new(), false),
-            };
-            let open = can_edit();
-            let expression = watch.expression.clone();
-            let shown = value.clone();
-            let body = if current == Some(index) {
-                let expression = expression.clone();
-                value_editor(
-                    draft,
-                    move |text| {
-                        editing.set(None);
-                        actions::assign_expression(store, expression.clone(), text);
-                    },
-                    move || editing.set(None),
-                )
-                .into_any()
-            } else {
-                let prefill = shown.clone();
-                view! {
-                    <span
-                        class="value"
-                        class:failed=failed
-                        class:editable=open
-                        title=move || if open { text::edit_value().to_string() } else { String::new() }
-                        on:click=move |_| {
-                            if open {
-                                draft.set(prefill.clone());
-                                editing.set(Some(index));
+        store
+            .watches
+            .get()
+            .into_iter()
+            .enumerate()
+            .map(|(index, watch)| {
+                let (value, failed) = match &watch.result {
+                    Some(Ok(value)) => (value.clone(), false),
+                    Some(Err(message)) => (message.clone(), true),
+                    None => (String::new(), false),
+                };
+                let open = can_edit();
+                let expression = watch.expression.clone();
+                let shown = value.clone();
+                let body = if current == Some(index) {
+                    let expression = expression.clone();
+                    value_editor(
+                        draft,
+                        move |text| {
+                            editing.set(None);
+                            actions::assign_expression(store, expression.clone(), text);
+                        },
+                        move || editing.set(None),
+                    )
+                    .into_any()
+                } else {
+                    let prefill = shown.clone();
+                    view! {
+                        <span
+                            class="value"
+                            class:failed=failed
+                            class:editable=open
+                            title=move || if open { text::edit_value().to_string() } else { String::new() }
+                            on:click=move |_| {
+                                if open {
+                                    draft.set(prefill.clone());
+                                    editing.set(Some(index));
+                                }
                             }
-                        }
-                    >{shown.clone()}</span>
+                        >{shown.clone()}</span>
+                    }
+                    .into_any()
+                };
+                view! {
+                    <li>
+                        <span class="name">{expression}</span>
+                        <span class="eq">" = "</span>
+                        {body}
+                        <button class="close" on:click=move |_| actions::remove_watch(store, index)>{text::close()}</button>
+                    </li>
                 }
-                .into_any()
-            };
-            view! {
-                <li>
-                    <span class="name">{expression}</span>
-                    <span class="eq">" = "</span>
-                    {body}
-                    <button class="close" on:click=move |_| actions::remove_watch(store, index)>{text::close()}</button>
-                </li>
-            }
-        }).collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
     };
     view! {
         <ul class="list watch">{rows}</ul>
@@ -237,12 +243,7 @@ pub fn RetentionPanel() -> impl IntoView {
             let root = &answer["root"];
             let local = &root["local"];
             let root_text = if local.is_null() { text_of(&root["kind"]) } else { format!("{}: {} ({})", text_of(&root["kind"]), text_of(&local["name"]), text_of(&local["function"])) };
-            let steps: Vec<AnyView> = answer["path"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|step| view! { <li><span class="value">{text_of(&step["type"])}</span> " " <span class="subtle">{text_of(&step["next"])}</span></li> }.into_any())
-                .collect();
+            let steps: Vec<AnyView> = answer["path"].as_array().into_iter().flatten().map(|step| view! { <li><span class="value">{text_of(&step["type"])}</span> " " <span class="subtle">{text_of(&step["next"])}</span></li> }.into_any()).collect();
             view! {
                 <p>{root_text}</p>
                 <ol class="list retention">{steps}</ol>

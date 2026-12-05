@@ -98,10 +98,7 @@ impl Session {
         if address == 0 {
             return String::new();
         }
-        self.object_ids
-            .iter()
-            .find(|entry| entry.handle.cast::<ICorDebugValue>().is_ok_and(|handle| unsafe { object_address(&handle) } == address))
-            .map_or_else(String::new, |entry| format!(" {{${}}}", entry.id))
+        self.object_ids.iter().find(|entry| entry.handle.cast::<ICorDebugValue>().is_ok_and(|handle| unsafe { object_address(&handle) } == address)).map_or_else(String::new, |entry| format!(" {{${}}}", entry.id))
     }
 
     /// `netdbg.freezeThread`
@@ -207,13 +204,8 @@ impl Session {
     /// フィールド名）にネイティブのハンドルを持つ型ごとに、オブジェクトの数と、ハンドルが 0 でない（Dispose されていない）
     /// 数を返す（`{ types: [{ name, count, live, field }] }`、名前の順）。拡張のパッチ 0012 と同じ。
     pub fn handle_statistics(&mut self, arguments: &Value) -> Result<Value, String> {
-        let wanted: Vec<(String, String)> = arguments
-            .get("fields")
-            .and_then(Value::as_array)
-            .ok_or_else(|| tr!("netdbg.handleStats has no fields."))?
-            .iter()
-            .filter_map(|field| Some((field.get("type")?.as_str()?.to_string(), field.get("field")?.as_str()?.to_string())))
-            .collect();
+        let wanted: Vec<(String, String)> =
+            arguments.get("fields").and_then(Value::as_array).ok_or_else(|| tr!("netdbg.handleStats has no fields."))?.iter().filter_map(|field| Some((field.get("type")?.as_str()?.to_string(), field.get("field")?.as_str()?.to_string()))).collect();
         let mut by_id: HashMap<(u64, u64), HandleCount> = HashMap::new();
         let mut objects: Vec<(u64, (u64, u64))> = Vec::new();
         let process5 = self.walk_heap(|object| {

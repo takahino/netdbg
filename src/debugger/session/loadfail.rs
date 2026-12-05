@@ -61,13 +61,8 @@ impl Session {
         }
         let text = unsafe { value::string_field(exception, &self.modules, &["_fileName", "<FileName>k__BackingField", "m_fileName"]) }?;
         let (name, version) = requested(&text);
-        let loaded: Vec<Value> = self
-            .modules
-            .iter()
-            .filter_map(|m| m.metadata().and_then(|md| md.assembly_identity()).map(|(n, v)| (m, n, v)))
-            .filter(|(_, n, _)| n.eq_ignore_ascii_case(&name))
-            .map(|(m, _, v)| json!({ "path": m.path, "version": v }))
-            .collect();
+        let loaded: Vec<Value> =
+            self.modules.iter().filter_map(|m| m.metadata().and_then(|md| md.assembly_identity()).map(|(n, v)| (m, n, v))).filter(|(_, n, _)| n.eq_ignore_ascii_case(&name)).map(|(m, _, v)| json!({ "path": m.path, "version": v })).collect();
         let config = self.program_path().map(|p| format!("{p}.config"));
         let redirects: Vec<Value> = config
             .as_deref()

@@ -38,7 +38,11 @@ impl Totals {
 
 /// 率（数えるものが無ければ `-`）。
 pub fn percent(covered: u64, valid: u64) -> String {
-    if valid == 0 { "-".into() } else { format!("{}%", covered * 100 / valid) }
+    if valid == 0 {
+        "-".into()
+    } else {
+        format!("{}%", covered * 100 / valid)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,7 +100,11 @@ impl Line {
             return Mark::Missed;
         }
         let partial = self.decisions.iter().any(|d| d.countable && d.ways.iter().any(|w| !w.seen));
-        if partial { Mark::Partial } else { Mark::Hit }
+        if partial {
+            Mark::Partial
+        } else {
+            Mark::Hit
+        }
     }
 
     /// 印に載せたときの文言（1 行目が要約、そのあと分かれ道ごと）。
@@ -191,12 +199,7 @@ fn same_path(a: &str, b: &str) -> bool {
 
 /// ファイルごとの率（ソースのタブ。`netdbg.coverage { files: true }` の答え）。キーは比べる形のパス。
 pub fn file_rates(body: &Value) -> HashMap<String, (u64, u64)> {
-    body["files"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|f| Some((f["path"].as_str()?.replace('/', "\\").to_lowercase(), (f["linesCovered"].as_u64()?, f["linesValid"].as_u64()?))))
-        .collect()
+    body["files"].as_array().into_iter().flatten().filter_map(|f| Some((f["path"].as_str()?.replace('/', "\\").to_lowercase(), (f["linesCovered"].as_u64()?, f["linesValid"].as_u64()?)))).collect()
 }
 
 #[cfg(test)]

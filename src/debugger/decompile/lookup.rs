@@ -7,12 +7,9 @@ pub fn type_document<'a>(files: &'a [String], wanted: &str) -> Result<&'a str, S
     let wanted = wanted.replace('+', ".");
     let wanted = wanted.split('<').next().unwrap_or(&wanted).trim();
     let named: Vec<(String, &str)> = files.iter().map(|f| (dotted_type_name(f), f.as_str())).collect();
-    let tests: [&dyn Fn(&str) -> bool; 4] = [
-        &|name| name == wanted,
-        &|name| wanted.starts_with(&format!("{name}.")),
-        &|name| name.ends_with(&format!(".{wanted}")),
-        &|name| wanted.split('.').any(|part| name == part || name.ends_with(&format!(".{part}"))) && wanted.split('.').next().is_some_and(|outer| name == outer || name.ends_with(&format!(".{outer}"))),
-    ];
+    let tests: [&dyn Fn(&str) -> bool; 4] = [&|name| name == wanted, &|name| wanted.starts_with(&format!("{name}.")), &|name| name.ends_with(&format!(".{wanted}")), &|name| {
+        wanted.split('.').any(|part| name == part || name.ends_with(&format!(".{part}"))) && wanted.split('.').next().is_some_and(|outer| name == outer || name.ends_with(&format!(".{outer}")))
+    }];
     for test in tests {
         let found: Vec<&(String, &str)> = named.iter().filter(|(name, _)| test(name)).collect();
         match found.as_slice() {

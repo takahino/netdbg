@@ -53,10 +53,7 @@ pub fn stack_depths(code: &[Instruction], clauses: &[Clause], effect: &dyn Fn(&I
 
 /// 系列点を打つ命令の位置: スタックが空で、前置（`constrained.` など）の直後でない命令。
 pub fn statement_starts(code: &[Instruction], depths: &[Option<u32>]) -> Vec<bool> {
-    code.iter()
-        .enumerate()
-        .map(|(i, _)| depths[i] == Some(0) && !(i > 0 && code[i - 1].op.flow == Flow::Prefix))
-        .collect()
+    code.iter().enumerate().map(|(i, _)| depths[i] == Some(0) && !(i > 0 && code[i - 1].op.flow == Flow::Prefix)).collect()
 }
 
 #[cfg(test)]

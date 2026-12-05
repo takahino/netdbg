@@ -7,29 +7,37 @@
 //! 流れ: 型とメンバーの宣言（`decl.rs`）→ 本体の式の木と平らな形（`build`）→ if / while への組み直し（`structure.rs`）→
 //! C# の印字（`csharp.rs`）。戻せないメソッドの本体は IL の行（`ilview.rs`）。書く順の取りまとめは `writer.rs`。
 
+mod assigned;
 mod ast;
+mod asyncs;
 pub mod body;
 mod build;
 mod closures;
 mod csharp;
 mod data;
 pub mod decl;
+mod exprtree;
+mod fixed;
 pub mod flow;
 mod ilview;
+mod inline_arrays;
+mod locals;
 pub mod lookup;
 pub mod names;
+pub mod project;
 pub mod sig;
 mod structure;
 mod sugar;
 mod writer;
 
-use crate::debugger::metadata::{Metadata, FIELD, METHOD_DEF, NESTED_CLASS, TYPE_DEF};
+use crate::debugger::metadata::{Metadata, FIELD, METHOD_DEF, TYPE_DEF};
+use crate::debugger::references::References;
 use names::Names;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// 逆コンパイラの版。出力の形を変えたら上げる（キャッシュのフォルダーの名前に入る）。
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 56;
 
 /// ソースのファイル 1 つ。
 #[derive(Debug, Clone)]
@@ -49,7 +57,7 @@ pub struct Point {
 }
 
 /// メソッド 1 つ分の、ソースとの対応。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Method {
     /// MethodDef の行番号。
     pub row: u32,
@@ -59,6 +67,11 @@ pub struct Method {
     pub points: Vec<Point>,
     /// ローカル変数の「番号、名前」。
     pub locals: Vec<(u32, String)>,
+    /// async メソッドの本体（状態機械の MoveNext）の、待つ所の「中断、再開」の IL オフセット（状態の番号の順。合成した PDB の
+    /// AsyncMethodSteppingInformation）。
+    pub awaits: Vec<(u32, u32)>,
+    /// async メソッドの本体なら、その kickoff の MethodDef の行（合成した PDB の StateMachineMethod）。
+    pub kickoff: Option<u32>,
 }
 
 #[derive(Debug, Default)]
@@ -126,21 +139,34 @@ impl Text {
     }
 }
 
-/// モジュールを逆コンパイルする。`image` は PE の像（ファイルの並び）。
-pub fn module(md: &Metadata, image: &[u8]) -> Decompiled {
-    let names = Names::new(md);
-    let mut nested: HashMap<u32, Vec<u32>> = HashMap::new();
-    for row in 1..=md.rows(NESTED_CLASS) {
-        nested.entry(md.cell(NESTED_CLASS, row, 1)).or_default().push(md.cell(NESTED_CLASS, row, 0));
-    }
-    for list in nested.values_mut() {
-        list.sort_unstable();
-    }
-    let mut writer = writer::ModuleWriter { names: &names, image, nested, methods: Vec::new(), written: HashSet::new(), inlined: HashSet::new(), moved: HashMap::new(), initializer_points: HashMap::new() };
+/// モジュールを逆コンパイルする。名前の重なりは、参照しているアセンブリ（`references`）も見て確かめる（D-111）。
+pub fn module_with(md: &Metadata, image: &[u8], references: &References) -> Decompiled {
+    let names = Names::with_references(md, references);
+    let nested = names.lookups().nested.clone();
+    let mut writer = writer::ModuleWriter {
+        names: &names,
+        image,
+        nested,
+        methods: Vec::new(),
+        written: HashSet::new(),
+        inlined: HashSet::new(),
+        lifted_classes: HashSet::new(),
+        moved: HashMap::new(),
+        initializer_points: HashMap::new(),
+        local_functions: HashMap::new(),
+        local_names: HashMap::new(),
+        outer_names: Vec::new(),
+        top_level: None,
+        top_level_hidden: HashSet::new(),
+    };
     let mut out = Decompiled::default();
     let mut paths = HashSet::new();
     for row in 1..=md.rows(TYPE_DEF) {
         if md.enclosing_type(row).is_some() || (row == 1 && is_empty(md, row)) {
+            continue;
+        }
+        // コンパイラの作るインライン配列の型（`<>y__InlineArray3<T>`。コレクション式の器）は書かない（ビルドし直すと作り直す）。
+        if md.string(md.cell(TYPE_DEF, row, 1)).starts_with("<>y__InlineArray") {
             continue;
         }
         names.take_namespaces();
@@ -204,20 +230,48 @@ pub fn to_folder(assembly: &Path, output: &Path) -> Result<String, String> {
     let image = std::fs::read(assembly).map_err(|e| tr!("Cannot read {path}: {error}", path = assembly.display(), error = e))?;
     let md = Metadata::from_pe(&image)?;
     let started = std::time::Instant::now();
-    let decompiled = module(&md, &image);
+    let references = References::for_module(&md, Some(assembly), None);
+    let decompiled = module_with(&md, &image, &references);
     let elapsed = started.elapsed();
     write(&decompiled, output).map_err(|e| tr!("Cannot write {path}: {error}", path = output.display(), error = e))?;
+    // 試験の口: 合成した PDB に入るもの（系列点とローカル変数の名前）は、ソースを比べても分からない。リファクタリングの
+    // 前後でそれも同じかを比べられるよう、環境変数があれば書き出す。
+    if std::env::var_os("NETDBG_DECOMPILE_MAP").is_some() {
+        let path = output.join("decompile.map");
+        std::fs::write(&path, map_text(&decompiled)).map_err(|e| tr!("Cannot write {path}: {error}", path = path.display(), error = e))?;
+    }
     let points: usize = decompiled.methods.iter().map(|m| m.points.len()).sum();
     Ok(tr!("{files} files, {methods} methods, {points} sequence points, decompiled in {ms} ms", files = decompiled.documents.len(), methods = decompiled.methods.len(), points = points, ms = format!("{:.1}", elapsed.as_secs_f64() * 1000.0)))
+}
+
+/// メソッドごとの「ファイル、系列点、ローカル変数の名前」を 1 行ずつの文字にする（`NETDBG_DECOMPILE_MAP`）。
+fn map_text(decompiled: &Decompiled) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    for method in &decompiled.methods {
+        let _ = write!(out, "{:#x} {}", 0x0600_0000 | method.row, decompiled.documents[method.document].path);
+        for p in &method.points {
+            let _ = write!(out, " {:x}:{}:{}-{}", p.il_offset, p.line, p.start_column, p.end_column);
+        }
+        for (slot, name) in &method.locals {
+            let _ = write!(out, " ${slot}={name}");
+        }
+        if let Some(kickoff) = method.kickoff {
+            let _ = write!(out, " kickoff={:#x}", 0x0600_0000 | kickoff);
+        }
+        for (yield_offset, resume_offset) in &method.awaits {
+            let _ = write!(out, " await={yield_offset:x}->{resume_offset:x}");
+        }
+        out.push('\n');
+    }
+    out
 }
 
 /// .NET と .NET Framework の部品の名前（自己完結のアプリでは、アプリのフォルダーに並ぶ）。逆コンパイル、カバレッジ、
 /// 差分の対象にしない。
 pub fn is_platform_assembly(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    ["system.", "microsoft.", "mscorlib", "netstandard", "windowsbase", "presentationcore", "presentationframework", "uiautomation", "accessibility", "direct", "reachframework"]
-        .iter()
-        .any(|prefix| name.starts_with(prefix))
+    ["system.", "microsoft.", "mscorlib", "netstandard", "windowsbase", "presentationcore", "presentationframework", "uiautomation", "accessibility", "direct", "reachframework"].iter().any(|prefix| name.starts_with(prefix))
 }
 
 /// メソッドの IL の流れ（カバレッジの分かれ道の解析が使う。D-079）。
@@ -240,12 +294,25 @@ pub fn method_flow(names: &Names, image: &[u8], row: u32) -> Option<MethodFlow> 
     let code: Vec<_> = crate::debugger::il::instructions(body.code).collect();
     let effect = |instruction: &crate::debugger::il::Instruction| ilview::stack_effect(names, &signature, instruction);
     let depths = flow::stack_depths(&code, &body.clauses, &effect);
-    let handlers = body
-        .clauses
-        .iter()
-        .flat_map(|clause| std::iter::once(clause.handler.start).chain((clause.kind == body::ClauseKind::Filter).then_some(clause.filter_start)))
-        .collect();
+    let handlers = body.clauses.iter().flat_map(|clause| std::iter::once(clause.handler.start).chain((clause.kind == body::ClauseKind::Filter).then_some(clause.filter_start))).collect();
     Some(MethodFlow { code, depths, handlers })
+}
+
+/// メソッド `row` の本体の代わりに `code`（ヘッダーつきの本体）を C# に戻した文の行（前後の空白を除く）。エディット
+/// コンティニュで、エンジンがコンパイルした本体を、自前の逆コンパイラで戻して確かめる試験が使う（D-113）。
+#[cfg(test)]
+pub fn replaced_body_lines(md: &Metadata, image: &[u8], row: u32, code: &[u8]) -> Result<Vec<String>, String> {
+    let names = Names::new(md);
+    let owner = md.declaring_type(row).unwrap_or(0);
+    names.enter_type(owner);
+    let body = body::parse(code)?;
+    let (written, moved) = (HashSet::new(), HashMap::new());
+    let functions = HashMap::new();
+    let scope = csharp::Scope { names: &names, image, written: &written, moved: &moved, local_functions: &functions, outer: &[] };
+    let generics = names::Generics { types: names.type_generics(owner), methods: names.method_generics(row) };
+    let mut text = Text::new();
+    csharp::write_method_body(&scope, row, &body, &generics, 1, &mut text)?;
+    Ok(text.out.lines().map(|line| line.trim().to_string()).filter(|line| !line.is_empty()).collect())
 }
 
 /// メソッドの本体の IL の行（差し替わった exe の差分が比べる。D-080）。逆コンパイラの IL の書き方（`ilview.rs`）で、
@@ -321,7 +388,11 @@ fn is_same_or_enclosing(used: &str, namespace: &str) -> bool {
 fn file_name(md: &Metadata, row: u32) -> String {
     let raw = md.string(md.cell(TYPE_DEF, row, 1));
     let name: String = raw.chars().map(|c| if matches!(c, '<' | '>' | '|' | ':' | '*' | '?' | '"' | '/' | '\\') { '_' } else { c }).collect();
-    if name.is_empty() { "_".into() } else { name }
+    if name.is_empty() {
+        "_".into()
+    } else {
+        name
+    }
 }
 
 /// 名前空間のフォルダーの下の、重ならないパス。

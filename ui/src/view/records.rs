@@ -2,11 +2,11 @@
 //! 子プロセス、UI のフリーズ、環境を、起きた順の 1 本の一覧にする。種類と文字で絞り、選んだ 1 件の中身を右に出す。
 //! SQL と例外の記録の切り替えと、「SQL で止める」「ダイアログで止める」の条件も、ここで置く。
 
+use super::format::{clock, text_of};
 use crate::actions;
 use crate::model::records::{Kind, Record};
 use crate::state::{store, Store};
 use crate::text;
-use super::format::{clock, text_of};
 use leptos::prelude::*;
 use serde_json::Value;
 
@@ -28,7 +28,6 @@ fn label(kind: Kind) -> &'static str {
         Kind::Environment => text::record_environment(),
     }
 }
-
 
 #[component]
 pub fn RecordsView() -> impl IntoView {
@@ -270,12 +269,8 @@ fn sql_detail(store: Store, record: &Record, detail: &mut Detail) {
         detail.fields(body, &[(text::field_repeat(), "repeat")]);
     }
     detail.fields(body, &[(text::field_method(), "method")]);
-    let parameters: Vec<AnyView> = body["parameters"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|p| view! { <tr><td>{text_of(&p["name"])}</td><td>{text_of(&p["value"])}</td><td>{text_of(&p["kind"])}</td><td>{text_of(&p["direction"])}</td></tr> }.into_any())
-        .collect();
+    let parameters: Vec<AnyView> =
+        body["parameters"].as_array().into_iter().flatten().map(|p| view! { <tr><td>{text_of(&p["name"])}</td><td>{text_of(&p["value"])}</td><td>{text_of(&p["kind"])}</td><td>{text_of(&p["direction"])}</td></tr> }.into_any()).collect();
     let empty = parameters.is_empty();
     detail.section(text::field_parameters(), view! { <table class="grid"><tbody>{parameters}</tbody></table> }.into_any(), empty);
     let frames: Vec<AnyView> = body["frames"].as_array().into_iter().flatten().map(|f| view! { <li>{place_link(store, text_of(&f["name"]), frame_place(f))}</li> }.into_any()).collect();
@@ -307,8 +302,7 @@ fn exception_detail(store: Store, body: &Value, detail: &mut Detail) {
         .into_iter()
         .flatten()
         .map(|frame| {
-            let locals: Vec<AnyView> =
-                frame["locals"].as_array().into_iter().flatten().map(|l| view! { <div class="local">{format!("{} = {}", text_of(&l["name"]), text_of(&l["value"]))}</div> }.into_any()).collect();
+            let locals: Vec<AnyView> = frame["locals"].as_array().into_iter().flatten().map(|l| view! { <div class="local">{format!("{} = {}", text_of(&l["name"]), text_of(&l["value"]))}</div> }.into_any()).collect();
             view! { <li>{place_link(store, text_of(&frame["name"]), frame_place(frame))}{locals}</li> }.into_any()
         })
         .collect();
@@ -352,12 +346,8 @@ fn environment_detail(body: &Value, detail: &mut Detail) {
             (text::env_directory(), "workingDirectory"),
         ],
     );
-    let strings: Vec<AnyView> = body["connectionStrings"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|c| view! { <tr><td>{text_of(&c["name"])}</td><td>{text_of(&c["connectionString"])}</td><td>{text_of(&c["providerName"])}</td></tr> }.into_any())
-        .collect();
+    let strings: Vec<AnyView> =
+        body["connectionStrings"].as_array().into_iter().flatten().map(|c| view! { <tr><td>{text_of(&c["name"])}</td><td>{text_of(&c["connectionString"])}</td><td>{text_of(&c["providerName"])}</td></tr> }.into_any()).collect();
     let empty = strings.is_empty();
     detail.section(text::env_connection_strings(), view! { <table class="grid"><tbody>{strings}</tbody></table> }.into_any(), empty);
 }

@@ -4,67 +4,83 @@
                    "repositories":  [
                                         {
                                             "repo":  "JamesNK/Newtonsoft.Json",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "52fa3aef1f2cadcd3a3f874251eddc98d3efbbaa"
                                         },
                                         {
                                             "repo":  "DapperLib/Dapper",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "b5e17f95e19ab8c10d0287bda1c3f16951c20a5f"
                                         },
                                         {
                                             "repo":  "serilog/serilog",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "43105b35095337d77f022561a8f2d3db2f9a7937"
                                         },
                                         {
                                             "repo":  "App-vNext/Polly",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "ad7d87bf1c1cee65f4a90f1afb192094111df6eb"
                                         },
                                         {
                                             "repo":  "AutoMapper/AutoMapper",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "79d10deec5881a617c38e7373f354694044bf83d"
                                         },
                                         {
                                             "repo":  "FluentValidation/FluentValidation",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "5903fa65863ec66dabf10646b9c09b33130a03e8"
                                         },
                                         {
                                             "repo":  "Humanizr/Humanizer",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "4574b93883bf48e3f0f3bca73297054537317ab2"
                                         },
                                         {
                                             "repo":  "NLog/NLog",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "54ebce298d8e0ef294165866df66125427a6b18e"
                                         },
                                         {
                                             "repo":  "LuckyPennySoftware/MediatR",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "1fad4c7a35c8dd4e733a0f8d43e28eddc1aa5f5b"
                                         },
                                         {
                                             "repo":  "HangfireIO/Hangfire",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "8bedc72533ad8a09fe8fa6666505518e2cc700c2"
                                         },
                                         {
                                             "repo":  "restsharp/RestSharp",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "261d1a2406757d19519434fc1e9c90dddaf7011d"
                                         },
                                         {
                                             "repo":  "litedb-org/LiteDB",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "b3c4406231908c6ca29f6d4b2769aa08351d6fc2"
                                         },
                                         {
                                             "repo":  "devlooped/moq",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "bdf16e758e8022c40cef2bfd025181f845bbd2a9"
                                         },
                                         {
                                             "repo":  "ClosedXML/ClosedXML",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "057f5976c788d97e8eac86d1a528bd5411d9386e"
                                         },
                                         {
                                             "repo":  "JoshClose/CsvHelper",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "b4151b6dbafc90de35a3016ba96218ecc4e6f88c"
                                         },
                                         {
                                             "repo":  "commandlineparser/commandline",
-                                            "branch":  "HEAD"
+                                            "branch":  "HEAD",
+                                            "commit":  "1e3607b97af6141743edb3c434c06d5b492f6fb3"
                                         }
                                     ]
                },
@@ -73,51 +89,63 @@
                 "repositories":  [
                                      {
                                          "repo":  "jesse99/Continuum",
-                                         "branch":  "master"
+                                         "branch":  "master",
+                                         "commit":  "115eeb3a35a091c07235e7dd4db94d719a4d0ae7"
                                      },
                                      {
                                          "repo":  "dbrgn/Clipboard2Image",
-                                         "branch":  "master"
+                                         "branch":  "master",
+                                         "commit":  "bca32b7d8faeff2402e39bd377abbf5c6f3bbe8c"
                                      },
                                      {
                                          "repo":  "tyranid/Sourcey-Jack",
-                                         "branch":  "master"
+                                         "branch":  "master",
+                                         "commit":  "779f56bcf08555243e604d798e8dc2fb9c330096"
                                      },
                                      {
                                          "repo":  "rickardn/Sandbox",
-                                         "branch":  "master"
+                                         "branch":  "master",
+                                         "commit":  "24315a4e10843b7d9819e6cfeff75703a29a33df"
                                      },
                                      {
                                          "repo":  "cadenza/cadenza",
-                                         "branch":  "master"
+                                         "branch":  "master",
+                                         "commit":  "498b91f8700fa39f90847c8c9b5079af210dbd53"
                                      },
                                      {
                                          "repo":  "krabicezpapundeklu/Formatting",
-                                         "branch":  "master"
+                                         "branch":  "master",
+                                         "commit":  "387825266e0f58f84c00db7c45676e0f17046c05"
                                      },
                                      {
                                          "repo":  "strider-/NntpClient",
-                                         "branch":  "master"
+                                         "branch":  "master",
+                                         "commit":  "bd7db04268866d7e3a199d77385dfef54922a15f"
                                      },
                                      {
                                          "repo":  "cureos/dictionarylinq",
-                                         "branch":  "master"
+                                         "branch":  "master",
+                                         "commit":  "82fb4b03455bd4b906eb55d42c5eac856ec5b926"
                                      },
                                      {
                                          "repo":  "artm/ExplodedViews",
-                                         "branch":  "master"
+                                         "branch":  "master",
+                                         "commit":  "4acab26c096fe185e9fdd74dc05e418bf021078d"
                                      },
                                      {
                                          "repo":  "JonKruger/HttpInterfaces",
-                                         "branch":  "master"
+                                         "branch":  "master",
+                                         "commit":  "c4f5f8ef7cd950d91b47be09295edc5b281083e9"
                                      },
                                      {
                                          "repo":  "johanburati/stuff",
-                                         "branch":  "master"
+                                         "branch":  "master",
+                                         "commit":  "d96634178da3e012f865f1e3985d0a78bbb63ee8"
                                      },
                                      {
                                          "repo":  "sbaer/selcommands",
-                                         "branch":  "master"
+                                         "branch":  "master",
+                                         "commit":  "4bf1824a90dc77e5b78aa10947cc2f3a705bbf0d"
                                      }
                                  ]
             },
@@ -126,51 +154,63 @@
                    "repositories":  [
                                         {
                                             "repo":  "ysjiang4869/timedShutdownHelper",
-                                            "branch":  "master"
+                                            "branch":  "master",
+                                            "commit":  "405a4da10643cbca31f655afc0b4a92c360193da"
                                         },
                                         {
                                             "repo":  "dialex/PersonalTroller",
-                                            "branch":  "master"
+                                            "branch":  "master",
+                                            "commit":  "6082fe9c0251e9f2523b34723b76e6beeef959c7"
                                         },
                                         {
                                             "repo":  "damienbod/WebApiParameters",
-                                            "branch":  "master"
+                                            "branch":  "master",
+                                            "commit":  "00a5a230f47a2ca7f43e5b181bf581449b3b1ccb"
                                         },
                                         {
                                             "repo":  "cuproPanda/Additional-Joy-Objects",
-                                            "branch":  "master"
+                                            "branch":  "master",
+                                            "commit":  "1f7194606d866177845c79fbb4c690d47c226685"
                                         },
                                         {
                                             "repo":  "HauntedBees/Blockara",
-                                            "branch":  "master"
+                                            "branch":  "master",
+                                            "commit":  "bcffc3bd9c0f72867dc05f15d09abbbf8265b0be"
                                         },
                                         {
                                             "repo":  "solah1701/ProceduralPlanets",
-                                            "branch":  "master"
+                                            "branch":  "master",
+                                            "commit":  "846b4ab4b52fff18cbc60d961b03c3cca9e3adeb"
                                         },
                                         {
                                             "repo":  "JanWichelmann/AoETechTreeTool",
-                                            "branch":  "master"
+                                            "branch":  "master",
+                                            "commit":  "eefffbe26dc15b1258f33874a3bb0bf186042ad2"
                                         },
                                         {
                                             "repo":  "Netdex/TouhouCV",
-                                            "branch":  "master"
+                                            "branch":  "master",
+                                            "commit":  "311618773f4dbb0b90f5a506d54664064d80d9cd"
                                         },
                                         {
                                             "repo":  "RamiAhmed/ApexTeaching",
-                                            "branch":  "master"
+                                            "branch":  "master",
+                                            "commit":  "7e65f906cbce9d733f445de28a243c74e8523c1a"
                                         },
                                         {
                                             "repo":  "kmorcinek/tanks",
-                                            "branch":  "master"
+                                            "branch":  "master",
+                                            "commit":  "69f4d42de90de43aea7c1762c9bb59b725ac32a2"
                                         },
                                         {
                                             "repo":  "nodoid/AnimatedGif",
-                                            "branch":  "master"
+                                            "branch":  "master",
+                                            "commit":  "bf666dec1e709dee5b44f01926947f8281353903"
                                         },
                                         {
                                             "repo":  "syedgakbar/quick-chess",
-                                            "branch":  "master"
+                                            "branch":  "master",
+                                            "commit":  "75739161cb51a3b984ff33aa890eef692091c496"
                                         }
                                     ]
                },
@@ -179,83 +219,103 @@
                   "repositories":  [
                                        {
                                            "repo":  "l1em1on1/social-tennis",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "90066f6104279bf623706d5e97c3d67f1417c084"
                                        },
                                        {
                                            "repo":  "sponsorkit/sponsorkit.io",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "5aa6a3cf5dbab99117d753fe4166fc6441fc32c8"
                                        },
                                        {
                                            "repo":  "Sichii/ALClientCS",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "0c120e20c38bc320d3e73244baed0ec6dc5bdebf"
                                        },
                                        {
                                            "repo":  "Vapok/ShieldMeBruh",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "41960ac8e286e5b7121fa671d95c1d205a2e1f1d"
                                        },
                                        {
                                            "repo":  "Testably/aweXpect.Testably",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "7e2d10ed549c8973660d49a258eb96e05fec41c8"
                                        },
                                        {
                                            "repo":  "Vapok/ConsoleBuddy",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "7d668902afc74891c31b18d9b8647a542915c294"
                                        },
                                        {
                                            "repo":  "usausa/template-wpf",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "bacd5e28306c65c6be78ab674e918bcbe990e168"
                                        },
                                        {
                                            "repo":  "sir-gon/algorithm-exercises-csharp",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "ae06356206029871348e070e0dbc0c3afbb7255e"
                                        },
                                        {
                                            "repo":  "mwangi-samuel/UserIdentity",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "6f402407bd1ef31648724d58ec713e8dfe0db479"
                                        },
                                        {
                                            "repo":  "guibranco/dotnet-aicommitmessage",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "c18ab22578c80d4ca6aac79144a7328b982f689b"
                                        },
                                        {
                                            "repo":  "ktsu-dev/BuildMonitor",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "639c8e513a471de13a5e0b89ba6e693d4ef65a0e"
                                        },
                                        {
                                            "repo":  "nefarius/AppVeyorArtifactsReceiver",
-                                           "branch":  "master"
+                                           "branch":  "master",
+                                           "commit":  "4ec2ce5e0d97e0fe893750344ce50fdd0886466f"
                                        },
                                        {
                                            "repo":  "jchristn/S3Lite",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "21118b3b8a30721e86f7dc725486b76ef7284fc7"
                                        },
                                        {
                                            "repo":  "jamesstill/Astronomy",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "770b080c9ed6b9c6b30e721a99ac0a50791b9ca3"
                                        },
                                        {
                                            "repo":  "simplify9/SW-PrimitiveTypes",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "2f0ec938488eb32a87b6c6c649de41fa43347f49"
                                        },
                                        {
                                            "repo":  "showmik/TidyText",
-                                           "branch":  "master"
+                                           "branch":  "master",
+                                           "commit":  "55c2a54540d258618017618cbabf5e5dd988a525"
                                        },
                                        {
                                            "repo":  "Sathiyaraman-M/Endurance",
-                                           "branch":  "master"
+                                           "branch":  "master",
+                                           "commit":  "0096accaf6161b178934d1de2a4070844fc64158"
                                        },
                                        {
                                            "repo":  "alanta/Kontent.Statiq",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "c5975e4ab91361ff3b93beb14ff623013d34551a"
                                        },
                                        {
                                            "repo":  "yagmuraaltug/RentalCarSystem",
-                                           "branch":  "master"
+                                           "branch":  "master",
+                                           "commit":  "3bb1e7f61ce7188a6e3e27adf3479e05c1aaaf5d"
                                        },
                                        {
                                            "repo":  "wolfgitpr/csharp-pinyin",
-                                           "branch":  "main"
+                                           "branch":  "main",
+                                           "commit":  "217de636b0223bb4c60b7f0b9d107d288303fed5"
                                        }
                                    ]
               }

@@ -178,12 +178,7 @@ impl Records {
     /// 選んだ種類で、要約か呼び出し元に `filter` を含むもの（大文字と小文字は区別しない）。
     pub fn matching(&self, kinds: &BTreeSet<Kind>, filter: &str) -> Vec<Record> {
         let filter = filter.trim().to_lowercase();
-        self.list
-            .iter()
-            .filter(|r| kinds.contains(&r.kind))
-            .filter(|r| filter.is_empty() || r.summary().to_lowercase().contains(&filter) || r.caller().is_some_and(|(name, _)| name.to_lowercase().contains(&filter)))
-            .cloned()
-            .collect()
+        self.list.iter().filter(|r| kinds.contains(&r.kind)).filter(|r| filter.is_empty() || r.summary().to_lowercase().contains(&filter) || r.caller().is_some_and(|(name, _)| name.to_lowercase().contains(&filter))).cloned().collect()
     }
 
     pub fn by_seq(&self, seq: u64) -> Option<&Record> {

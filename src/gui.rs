@@ -8,15 +8,15 @@
 //!   座標でのマウスとキーは、実際の入力（SendInput）。
 //! - 座標はすべて物理ピクセル（Per-Monitor DPI 対応にしたスレッドから呼ぶ。`dpi_aware`）。
 
+mod accessible;
 pub mod capture;
 pub mod ffi;
 pub mod png;
 pub mod recorder;
-mod accessible;
 pub mod uia;
 pub mod watch;
 
-use crate::win32::{wide, OwnedHandle, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use crate::win32::{wide, OpenProcess, OwnedHandle, PROCESS_QUERY_LIMITED_INFORMATION};
 use ffi::*;
 use serde_json::{json, Value};
 use std::cell::Cell;
@@ -788,10 +788,7 @@ mod tests {
 
     #[test]
     fn keys_are_text_and_named_keys_in_braces() {
-        assert_eq!(
-            parse_keys("abc{Enter}{{x}}").unwrap(),
-            vec![Key::Text("abc".into()), Key::Named { vk: 0x0D, ctrl: false, shift: false, alt: false }, Key::Text("{x}".into())]
-        );
+        assert_eq!(parse_keys("abc{Enter}{{x}}").unwrap(), vec![Key::Text("abc".into()), Key::Named { vk: 0x0D, ctrl: false, shift: false, alt: false }, Key::Text("{x}".into())]);
         assert_eq!(parse_keys("{Shift+Tab}").unwrap(), vec![Key::Named { vk: 0x09, ctrl: false, shift: true, alt: false }]);
         assert_eq!(parse_keys("{F5}").unwrap(), vec![Key::Named { vk: 0x74, ctrl: false, shift: false, alt: false }]);
         assert!(parse_keys("{Hyper+X}").is_err());

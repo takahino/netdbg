@@ -18,7 +18,11 @@ impl Session {
             Some(new) => PathBuf::from(new),
             None => {
                 let program = program.clone().ok_or_else(|| tr!("Specify new (the later exe or folder), or debug the exe to compare."))?;
-                if old.is_dir() { program.parent().map(Path::to_path_buf).unwrap_or(program) } else { program }
+                if old.is_dir() {
+                    program.parent().map(Path::to_path_buf).unwrap_or(program)
+                } else {
+                    program
+                }
             }
         };
         let started = std::time::Instant::now();

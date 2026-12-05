@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::debugger::decompile;
+use crate::debugger::references::References;
 use std::path::PathBuf;
 
 /// モジュールの、逆コンパイルの状態。
@@ -54,11 +55,12 @@ impl DecompileState {
 
 pub(super) use decompile::is_platform_assembly;
 
-/// 逆コンパイルしたソースを置くフォルダー: `%LOCALAPPDATA%\netdbg\decompiled\<MVID>-v<版>`。
-fn cache_root(md: &Metadata) -> Option<PathBuf> {
+/// 逆コンパイルしたソースを置くフォルダー: `%LOCALAPPDATA%\netdbg\decompiled\<MVID>-v<版>-<参照の印>`。参照が見つかるかで
+/// 出力が変わる（D-111）ので、参照の解決の印も名前に入れる（書いたソースと合成した PDB が食い違わないように）。
+fn cache_root(md: &Metadata, references: &References) -> Option<PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     let mvid = crate::debugger::metadata::format_guid(&md.mvid()?);
-    Some(base.join("netdbg").join("decompiled").join(format!("{mvid}-v{}", decompile::VERSION)))
+    Some(base.join("netdbg").join("decompiled").join(format!("{mvid}-v{}-{}", decompile::VERSION, references.fingerprint(md))))
 }
 
 /// 書き終えたことの印のファイル。途中で終わったフォルダーは書き直す。
@@ -135,13 +137,20 @@ impl Session {
         }
     }
 
+    /// モジュールの参照を探す用意（D-111）。ディスクに無いモジュール（単一ファイルのアプリ）は、アプリのフォルダーだけ。
+    fn references_for(&self, index: usize, md: &Metadata) -> References {
+        let path = Path::new(&self.modules[index].path);
+        References::for_module(md, path.is_file().then_some(path), self.decompile.app_directory.as_deref())
+    }
+
     /// 逆コンパイルしてファイルに書き、合成した PDB を付ける。書いたフォルダーとファイルの数を返す。
     fn decompile_module(&mut self, index: usize) -> Result<(PathBuf, usize), String> {
         let module = &self.modules[index];
         let image = if Path::new(&module.path).is_file() { std::fs::read(&module.path).map_err(|e| e.to_string())? } else { unsafe { module_image(&module.module) }.ok_or_else(|| tr!("Cannot read the module image"))? };
         let md = Metadata::from_pe(&image)?;
-        let root = cache_root(&md).ok_or_else(|| tr!("Cannot read the module's MVID"))?;
-        let decompiled = decompile::module(&md, &image);
+        let references = self.references_for(index, &md);
+        let root = cache_root(&md, &references).ok_or_else(|| tr!("Cannot read the module's MVID"))?;
+        let decompiled = decompile::module_with(&md, &image, &references);
         let paths: Vec<PathBuf> = decompiled.documents.iter().map(|d| root.join(&d.path)).collect();
         // 同じ MVID と版のソースは同じ。書き終えていれば、書き直さない。
         if !root.join(COMPLETE).is_file() {
@@ -209,7 +218,7 @@ impl Session {
         let mut out = Vec::new();
         let pending: Vec<usize> = (0..self.modules.len()).filter(|&i| self.modules[i].decompile == Decompile::Pending).collect();
         for index in pending {
-            let root = self.modules[index].metadata().and_then(cache_root).map(|r| r.to_string_lossy().to_lowercase());
+            let root = self.modules[index].metadata().and_then(|md| cache_root(&md, &self.references_for(index, &md))).map(|r| r.to_string_lossy().to_lowercase());
             if root.is_some_and(|root| lower.starts_with(&root)) {
                 out.extend(self.ensure_decompiled(index));
             }
@@ -227,11 +236,8 @@ impl Session {
             return Ok(self.decompile_targets());
         };
         let lower = wanted.to_lowercase();
-        let index = self
-            .modules
-            .iter()
-            .position(|m| m.path.to_lowercase() == lower || Path::new(&m.path).file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() == lower))
-            .ok_or_else(|| tr!("The module {module} is not loaded.", module = wanted))?;
+        let index =
+            self.modules.iter().position(|m| m.path.to_lowercase() == lower || Path::new(&m.path).file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() == lower)).ok_or_else(|| tr!("The module {module} is not loaded.", module = wanted))?;
         match self.modules[index].decompile {
             Decompile::NotTarget => return Err(tr!("{module} is not decompiled (it has symbols, or it is part of .NET).", module = wanted)),
             Decompile::Failed => return Err(tr!("{module} could not be decompiled (see the log).", module = wanted)),

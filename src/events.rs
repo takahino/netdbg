@@ -16,13 +16,24 @@ pub enum Input {
     /// dbgshim の起動通知。ランタイムが読み込まれた。
     RuntimeStarted(Result<ComPtr<IUnknown>, HRESULT>),
     /// 起動した対象のプロセスが終わった（ランタイムを読み込まないまま終わったかは、受け取る側が判断する）。
-    TargetExited { process_id: u32, exit_code: u32 },
+    TargetExited {
+        process_id: u32,
+        exit_code: u32,
+    },
     Debug(DebugEvent),
     /// デバッグ対象の標準出力・標準エラー。
-    Output { category: &'static str, text: String },
+    Output {
+        category: &'static str,
+        text: String,
+    },
     /// 対象の UI スレッドが、ウィンドウメッセージに `ms` ミリ秒答えていない（UI のフリーズの監視のスレッドから）。
     /// `generation` は、監視が数え始めた走りの番号（止めて続けたあとの古い知らせを捨てるため）。
-    UiFrozen { process_id: u32, thread: u32, ms: u32, generation: u64 },
+    UiFrozen {
+        process_id: u32,
+        thread: u32,
+        ms: u32,
+        generation: u64,
+    },
     /// カバレッジの印が変わった（時のスレッドから、間を置いて）。変わった行を知らせる。
     CoverageTick,
     /// 人の手の操作（成績書の記録。`gui::recorder` の読む側のスレッドから）。
@@ -44,27 +55,52 @@ pub enum EventKind {
     UnloadModule(ComPtr<ICorDebugModule>),
     CreateThread(ComPtr<ICorDebugThread>),
     ExitThread(ComPtr<ICorDebugThread>),
-    Breakpoint { thread: ComPtr<ICorDebugThread>, breakpoint: ComPtr<ICorDebugBreakpoint> },
+    Breakpoint {
+        thread: ComPtr<ICorDebugThread>,
+        breakpoint: ComPtr<ICorDebugBreakpoint>,
+    },
     /// ステップが終わった。`reason` は CorDebugStepReason（STEP_NORMAL、STEP_RETURN、STEP_CALL など）。
     /// `stepper` は終わったステッパー（利用者のステップか、エンジンが計時に使うものかを見分ける）。
-    StepComplete { thread: ComPtr<ICorDebugThread>, stepper: Option<ComPtr<ICorDebugStepper>>, reason: u32 },
+    StepComplete {
+        thread: ComPtr<ICorDebugThread>,
+        stepper: Option<ComPtr<ICorDebugStepper>>,
+        reason: u32,
+    },
     /// 関数評価が終わった。`failed` なら、評価したコードが例外を投げた（結果は、その例外のオブジェクト）。
-    EvalComplete { eval: ComPtr<ICorDebugEval>, failed: bool },
+    EvalComplete {
+        eval: ComPtr<ICorDebugEval>,
+        failed: bool,
+    },
     /// 例外の通知（ICorDebugManagedCallback2）。`kind` は CorDebugExceptionCallbackType（投げられた、捕まえる所が見つかった、誰も捕まえない）。
     /// `frame` は、通知の種類による: 捕まえる場所が見つかった（CATCH_HANDLER_FOUND）なら、捕まえるフレーム。
-    Exception { thread: ComPtr<ICorDebugThread>, kind: u32, frame: Option<ComPtr<ICorDebugFrame>> },
+    Exception {
+        thread: ComPtr<ICorDebugThread>,
+        kind: u32,
+        frame: Option<ComPtr<ICorDebugFrame>>,
+    },
     /// 対象が `Debugger.Break()` を呼んだ。
-    Break { thread: ComPtr<ICorDebugThread> },
+    Break {
+        thread: ComPtr<ICorDebugThread>,
+    },
     /// Edit and Continue: 差分を当てたメソッドの古い版で、スレッドが系列点に来た（`old_il_offset` は古い版の IL の位置）。
     /// 続行する前に、葉のフレームで `RemapFunction` を呼べば、新しい版の対応する位置に乗り換える。
-    FunctionRemapOpportunity { thread: ComPtr<ICorDebugThread>, old_function: ComPtr<ICorDebugFunction>, new_function: ComPtr<ICorDebugFunction>, old_il_offset: u32 },
+    FunctionRemapOpportunity {
+        thread: ComPtr<ICorDebugThread>,
+        old_function: ComPtr<ICorDebugFunction>,
+        new_function: ComPtr<ICorDebugFunction>,
+        old_il_offset: u32,
+    },
     /// Edit and Continue: 乗り換えが終わった。
-    FunctionRemapComplete { thread: ComPtr<ICorDebugThread> },
+    FunctionRemapComplete {
+        thread: ComPtr<ICorDebugThread>,
+    },
     /// GC の前と後（ICorDebugProcess8::EnableGCNotificationEvents で頼んだとき。書き込みの見張りの番地を置き直す。D-093）。
     BeforeGarbageCollection,
     AfterGarbageCollection,
     /// 書き込みの見張り（データ ブレークポイント）に当たった（D-093）。
-    DataBreakpoint { thread: ComPtr<ICorDebugThread> },
+    DataBreakpoint {
+        thread: ComPtr<ICorDebugThread>,
+    },
     /// まだ扱っていないコールバック。名前はログ用。
     Other(&'static str),
 }

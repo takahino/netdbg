@@ -27,6 +27,9 @@ const TUPLE_NAMES: [u8; 16] = [0x71, 0xDF, 0x9F, 0xED, 0x79, 0x88, 0x47, 0x47, 0
 /// async メソッドのステップ用の情報（CustomDebugInformation の「AsyncMethodSteppingInformation」）。
 /// 54FD2AC5-E925-401A-9C2A-F94F171072F8
 const ASYNC_STEPPING: [u8; 16] = [0xC5, 0x2A, 0xFD, 0x54, 0x25, 0xE9, 0x1A, 0x40, 0x9C, 0x2A, 0xF9, 0x4F, 0x17, 0x10, 0x72, 0xF8];
+/// Document の HashAlgorithm（Portable PDB の仕様）: SHA-1 と SHA-256。
+const SHA1: [u8; 16] = [0xEC, 0x16, 0x18, 0xFF, 0x5E, 0xAA, 0x10, 0x4D, 0x87, 0xF7, 0x6F, 0x49, 0x63, 0x83, 0x34, 0x60];
+const SHA256: [u8; 16] = [0x0F, 0xD0, 0x29, 0x88, 0xB8, 0x11, 0x13, 0x42, 0x87, 0x8B, 0x77, 0x0E, 0x85, 0x97, 0xAC, 0x16];
 
 /// 「隠し」シーケンスポイントの行番号。ステップでは止まらずに通過する。
 pub const HIDDEN_LINE: u32 = 0x00FE_EFEE;
@@ -52,6 +55,9 @@ impl SequencePoint {
 pub struct Pdb {
     /// Document 表。添字は行番号 - 1。コンパイラが記録したパスそのまま。
     pub documents: Vec<String>,
+    /// Document ごとの、ビルドしたときのソースのハッシュ（HashAlgorithm、Hash）。添字は `documents` と同じ。無い文書
+    /// （Windows PDB、逆コンパイルした PDB、差分で足された文書）は数に入らないか `None`。
+    hashes: Vec<Option<([u8; 16], Vec<u8>)>>,
     /// MethodDebugInformation 表。添字は MethodDef の行番号 - 1。IL オフセットの昇順。
     methods: Vec<Vec<SequencePoint>>,
     /// LocalScope 表。メソッドの行番号、開始オフセットの昇順（表の並びのまま）。
@@ -214,14 +220,7 @@ fn sequence_points(data: &[u8], mut document: u32) -> Result<Vec<SequencePoint>,
             line += s.signed()? as i64;
             column += s.signed()? as i64;
         }
-        points.push(SequencePoint {
-            il_offset: il,
-            document,
-            start_line: line as u32,
-            start_column: column as u32,
-            end_line: (line + delta_lines as i64) as u32,
-            end_column: (column + delta_columns) as u32,
-        });
+        points.push(SequencePoint { il_offset: il, document, start_line: line as u32, start_column: column as u32, end_line: (line + delta_lines as i64) as u32, end_column: (column + delta_columns) as u32 });
     }
     Ok(points)
 }
@@ -263,11 +262,7 @@ fn local_scope(metadata: &Metadata, row: u32, tuple_names: &BTreeMap<u32, Vec<St
         .child_rows(LOCAL_SCOPE, row, 2, LOCAL_VARIABLE)
         // コンパイラが作った一時変数は見せない。
         .filter(|&variable| metadata.cell(LOCAL_VARIABLE, variable, 0) & DEBUGGER_HIDDEN == 0)
-        .map(|variable| LocalVariable {
-            index: metadata.cell(LOCAL_VARIABLE, variable, 1),
-            name: metadata.string(metadata.cell(LOCAL_VARIABLE, variable, 2)).to_string(),
-            tuple_names: tuple_names.get(&variable).cloned().unwrap_or_default(),
-        })
+        .map(|variable| LocalVariable { index: metadata.cell(LOCAL_VARIABLE, variable, 1), name: metadata.string(metadata.cell(LOCAL_VARIABLE, variable, 2)).to_string(), tuple_names: tuple_names.get(&variable).cloned().unwrap_or_default() })
         .collect();
     LocalScope { method: metadata.cell(LOCAL_SCOPE, row, 0), range: start..start.saturating_add(metadata.cell(LOCAL_SCOPE, row, 5)), variables, imports: metadata.cell(LOCAL_SCOPE, row, 1) }
 }
@@ -298,22 +293,28 @@ impl Pdb {
         let rows = decompiled.methods.iter().map(|m| m.row).max().unwrap_or(0) as usize;
         let mut methods = vec![Vec::new(); rows];
         let mut scopes = Vec::new();
+        let mut awaits = BTreeMap::new();
+        let mut state_machines = BTreeMap::new();
         let mut ordered: Vec<_> = decompiled.methods.iter().collect();
         // LocalScope はメソッドの行の順に並べる（`scopes` の引き方がそれを前提にしている）。
         ordered.sort_by_key(|m| m.row);
         for method in ordered {
             let document = method.document as u32 + 1;
-            methods[method.row as usize - 1] = method
-                .points
-                .iter()
-                .map(|p| SequencePoint { il_offset: p.il_offset, document, start_line: p.line, start_column: p.start_column, end_line: p.line, end_column: p.end_column })
-                .collect();
+            methods[method.row as usize - 1] = method.points.iter().map(|p| SequencePoint { il_offset: p.il_offset, document, start_line: p.line, start_column: p.start_column, end_line: p.line, end_column: p.end_column }).collect();
             if !method.locals.is_empty() {
                 let variables = method.locals.iter().map(|(index, name)| LocalVariable { index: *index, name: name.clone(), tuple_names: Vec::new() }).collect();
                 scopes.push(LocalScope { method: method.row, range: 0..u32::MAX, variables, imports: 0 });
             }
+            // async / await に戻した本体（D-120）: kickoff から MoveNext への対応と、待つ所（await をまたぐステップと、
+            // 非同期の呼び出し履歴が使う）。
+            if let Some(kickoff) = method.kickoff {
+                state_machines.insert(kickoff, method.row);
+            }
+            if !method.awaits.is_empty() {
+                awaits.insert(method.row, method.awaits.iter().map(|&(yield_offset, resume_offset)| Await { yield_offset, resume_offset }).collect());
+            }
         }
-        Pdb { documents, methods, scopes, namespaces: vec![Vec::new()], ..Pdb::default() }
+        Pdb { documents, methods, scopes, namespaces: vec![Vec::new()], awaits, state_machines, ..Pdb::default() }
     }
 
     pub fn open(path: &Path) -> Result<Pdb, String> {
@@ -341,14 +342,17 @@ impl Pdb {
     pub fn parse(data: &[u8]) -> Result<Pdb, String> {
         if data.starts_with(b"Microsoft C/C++ MSF") {
             // Windows PDB（古い形式のプロジェクトの既定）。読めない形（壊れている、ネイティブのコードだけ）なら、直し方を出す。
-            return windows::parse(data).map(|(pdb, guid)| Pdb { windows_guid: Some(guid), ..pdb }).map_err(|e| {
-                tr!("Cannot read the Windows PDB ({error}). Rebuilding the project with <DebugType>portable</DebugType> makes it readable for sure", error = e)
-            });
+            return windows::parse(data)
+                .map(|(pdb, guid)| Pdb { windows_guid: Some(guid), ..pdb })
+                .map_err(|e| tr!("Cannot read the Windows PDB ({error}). Rebuilding the project with <DebugType>portable</DebugType> makes it readable for sure", error = e));
         }
         let metadata = Metadata::parse(data.to_vec())?;
         let mut documents = Vec::with_capacity(metadata.rows(DOCUMENT) as usize);
+        let mut hashes = Vec::with_capacity(documents.capacity());
         for row in 1..=metadata.rows(DOCUMENT) {
             documents.push(document_name(&metadata, metadata.cell(DOCUMENT, row, 0))?);
+            let algorithm = metadata.guid(metadata.cell(DOCUMENT, row, 1));
+            hashes.push(algorithm.zip(metadata.blob(metadata.cell(DOCUMENT, row, 2)).ok().filter(|hash| !hash.is_empty())).map(|(algorithm, hash)| (algorithm, hash.to_vec())));
         }
         let mut methods = Vec::with_capacity(metadata.rows(METHOD_DEBUG_INFORMATION) as usize);
         for row in 1..=metadata.rows(METHOD_DEBUG_INFORMATION) {
@@ -358,7 +362,7 @@ impl Pdb {
         let tuple_names: BTreeMap<u32, Vec<String>> =
             (1..=metadata.rows(CUSTOM_DEBUG_INFORMATION)).filter_map(|row| custom_information(&metadata, row, LOCAL_VARIABLE_TAG, TUPLE_NAMES)).map(|(variable, blob)| (variable, tuple_element_names(blob))).collect();
         let scopes = (1..=metadata.rows(LOCAL_SCOPE)).map(|row| local_scope(&metadata, row, &tuple_names)).collect();
-        let mut pdb = Pdb { documents, methods, scopes, id: metadata.pdb_id(), namespaces: vec![Vec::new()], ..Pdb::default() };
+        let mut pdb = Pdb { documents, hashes, methods, scopes, id: metadata.pdb_id(), namespaces: vec![Vec::new()], ..Pdb::default() };
         pdb.read_namespaces(&metadata);
         // Parent は HasCustomDebugInformation: 下位 5 ビットが種類（0 = MethodDef）。
         for row in 1..=metadata.rows(CUSTOM_DEBUG_INFORMATION) {
@@ -428,10 +432,8 @@ impl Pdb {
         }
         self.namespaces.extend(imports.into_iter().skip(1));
         const LOCAL_VARIABLE_TAG: u32 = 24;
-        let tuple_names: BTreeMap<u32, Vec<String>> = (1..=delta.rows(CUSTOM_DEBUG_INFORMATION))
-            .filter_map(|row| custom_information(&delta, row, LOCAL_VARIABLE_TAG, TUPLE_NAMES))
-            .map(|(variable, blob)| (variable, tuple_element_names(blob)))
-            .collect();
+        let tuple_names: BTreeMap<u32, Vec<String>> =
+            (1..=delta.rows(CUSTOM_DEBUG_INFORMATION)).filter_map(|row| custom_information(&delta, row, LOCAL_VARIABLE_TAG, TUPLE_NAMES)).map(|(variable, blob)| (variable, tuple_element_names(blob))).collect();
         let scopes: Vec<LocalScope> = (1..=delta.rows(LOCAL_SCOPE))
             .map(|row| {
                 let mut scope = local_scope(&delta, row, &tuple_names);
@@ -455,13 +457,7 @@ impl Pdb {
                 point.document = documents.get(point.document as usize).copied().unwrap_or(0);
             }
             let token = 0x0600_0000 | row;
-            let revision = Revision {
-                version: version_of(token),
-                points,
-                scopes: scopes.iter().filter(|s| s.method == row).cloned().collect(),
-                awaits: awaits.remove(&row).unwrap_or_default(),
-                shift: 0,
-            };
+            let revision = Revision { version: version_of(token), points, scopes: scopes.iter().filter(|s| s.method == row).cloned().collect(), awaits: awaits.remove(&row).unwrap_or_default(), shift: 0 };
             self.revisions.entry(row).or_default().push(revision);
             methods.push(token);
         }
@@ -475,6 +471,28 @@ impl Pdb {
         for revision in self.revisions.get_mut(&row).into_iter().flatten() {
             revision.shift += delta;
         }
+    }
+
+    /// ソース `bytes` が、文書 `document`（1 始まり）をビルドしたときのソースか。PDB にハッシュが無い、または知らない
+    /// ハッシュの種類なら `None`（確かめられない）。Roslyn は、ファイルのバイト列そのもののハッシュを記録する。
+    pub fn source_matches(&self, document: u32, bytes: &[u8]) -> Option<bool> {
+        let (algorithm, hash) = self.hashes.get(document.checked_sub(1)? as usize)?.as_ref()?;
+        match *algorithm {
+            SHA1 => Some(crate::sha::sha1(bytes)[..] == hash[..]),
+            SHA256 => Some(crate::sha::sha256(bytes)[..] == hash[..]),
+            _ => None,
+        }
+    }
+
+    /// Edit and Continue: エンジンが差分を作ったメソッドの新しい版を、PDB の差分を通さずに足す（D-113）。
+    /// `version` はランタイムの版の番号。ローカル変数は、メソッド全体で見えるものとして扱う（ブロックごとのスコープは
+    /// 書かない）。using は、いちばん新しい版のまま。
+    pub fn add_revision(&mut self, method: u32, version: u32, points: Vec<SequencePoint>, variables: Vec<LocalVariable>) {
+        let row = method & 0x00FF_FFFF;
+        let imports = self.scopes(method, LATEST).first().map_or(0, |scope| scope.imports);
+        // ローカル変数が無くても、using を引けるようにスコープを 1 つ置く。
+        let scopes = vec![LocalScope { method: row, range: 0..u32::MAX, variables, imports }];
+        self.revisions.entry(row).or_default().push(Revision { version, points, scopes, awaits: Vec::new(), shift: 0 });
     }
 
     /// メソッドの版 `version` の差分の版（無ければファイルの版を使う）。
@@ -626,9 +644,12 @@ impl Pdb {
             let end = point.end_column.max(point.start_column.saturating_add(1));
             point.start_column <= column && column < end
         };
-        let chosen = on_line.iter().filter(|(_, point)| contains(point)).max_by_key(|(_, point)| point.start_column).or_else(|| {
-            on_line.iter().filter(|(_, point)| point.start_column <= column).max_by_key(|(_, point)| point.start_column)
-        }).or_else(|| on_line.iter().min_by_key(|(_, point)| (point.start_column, point.il_offset)));
+        let chosen = on_line
+            .iter()
+            .filter(|(_, point)| contains(point))
+            .max_by_key(|(_, point)| point.start_column)
+            .or_else(|| on_line.iter().filter(|(_, point)| point.start_column <= column).max_by_key(|(_, point)| point.start_column))
+            .or_else(|| on_line.iter().min_by_key(|(_, point)| (point.start_column, point.il_offset)));
         chosen.map(|(method, point)| located(*method, point))
     }
 
@@ -660,6 +681,11 @@ impl Pdb {
     /// メソッドの版 `version` の `il_offset` の場所で見えるローカル変数。外側のスコープの変数が先。
     pub fn locals(&self, method: u32, il_offset: u32, version: u32) -> Vec<&LocalVariable> {
         self.scopes(method, version).iter().filter(|s| s.range.contains(&il_offset)).flat_map(|s| &s.variables).collect()
+    }
+
+    /// メソッドの版 `version` の、すべてのスコープのローカル変数（エディット コンティニュで、前の版のスロットの名前を知るため）。
+    pub fn variables(&self, method: u32, version: u32) -> Vec<&LocalVariable> {
+        self.scopes(method, version).iter().flat_map(|s| &s.variables).collect()
     }
 
     /// `il_offset` を含む文の IL の範囲（ステップで「この範囲を出るまで進む」のに使う）。
@@ -952,5 +978,32 @@ mod tests {
         assert_eq!(pdb.find_point(compute, 0, 1).unwrap().start_line, 10, "ファイルの版（8 行目の {{ ）");
         assert_eq!(pdb.find_point(compute, 0, 2).unwrap().start_line, 10, "差分の版");
         assert_eq!(method_at(&pdb, 11), compute, "ずらした行でブレークポイントを置ける");
+    }
+
+    /// ビルドしたときのソース（Program.cs.txt）は PDB のハッシュと合い、書き換えたソースは合わない。
+    #[test]
+    fn a_source_is_checked_against_the_hash_in_the_pdb() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/enc");
+        let pdb = Pdb::open(&dir.join("EncTarget.pdb")).unwrap();
+        let document = pdb.find_document(&pdb.documents.iter().find(|d| d.ends_with("Program.cs")).unwrap().clone()).unwrap();
+        assert_eq!(pdb.source_matches(document, &std::fs::read(dir.join("Program.cs.txt")).unwrap()), Some(true));
+        assert_eq!(pdb.source_matches(document, &std::fs::read(dir.join("Program.1.cs.txt")).unwrap()), Some(false));
+        assert_eq!(pdb.source_matches(99, b""), None, "無い文書は確かめられない");
+    }
+
+    /// エンジンが作った版を足すと、その版では新しい系列点とローカル変数になり、前の版と using はそのまま。
+    #[test]
+    fn a_revision_built_by_the_engine_is_used_from_its_version() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/enc");
+        let mut pdb = Pdb::open(&dir.join("EncTarget.pdb")).unwrap();
+        let main = method_at(&pdb, 18);
+        let (old_point, old_namespaces) = (pdb.find_visible_point(main, 0, 1).unwrap(), pdb.namespaces(main, 1).to_vec());
+        assert!(!old_namespaces.is_empty(), "using System");
+        let point = SequencePoint { il_offset: 0, document: old_point.document, start_line: 14, start_column: 9, end_line: 14, end_column: 23 };
+        pdb.add_revision(main, 2, vec![point.clone()], vec![LocalVariable { index: 0, name: "total".into(), tuple_names: Vec::new() }]);
+        assert_eq!(pdb.find_visible_point(main, 0, 2), Some(point));
+        assert_eq!(pdb.find_visible_point(main, 0, 1), Some(old_point), "古い版のフレームは前の系列点");
+        assert_eq!(pdb.locals(main, 0x10, 2).iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["total"]);
+        assert_eq!(pdb.namespaces(main, 2), old_namespaces);
     }
 }

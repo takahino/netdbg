@@ -117,7 +117,8 @@ impl Session {
                     return Err(tr!("The type of the current method is not known."));
                 }
                 for (module, row) in owners {
-                    let has_static = !self.type_method_candidates(module, row, name, true, argument_count as u32).is_empty() || self.modules[module].metadata().is_some_and(|metadata| metadata.methods_named(row, name).iter().any(|shape| shape.is_static));
+                    let has_static =
+                        !self.type_method_candidates(module, row, name, true, argument_count as u32).is_empty() || self.modules[module].metadata().is_some_and(|metadata| metadata.methods_named(row, name).iter().any(|shape| shape.is_static));
                     if has_static {
                         let type_name = self.plain_type_name(module, row);
                         return Ok(Some(CallTarget::Static { type_object: self.type_object(thread, depth, &type_name)?, owner: (module, row), name: name.clone() }));

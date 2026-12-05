@@ -49,16 +49,7 @@ unsafe extern "system" fn release(_this: *mut c_void) -> u32 {
     1
 }
 
-
-unsafe extern "system" fn ProvideWindowsLibrary(
-    _this: *mut c_void,
-    file_name: *mut u16,
-    runtime_module: *mut u16,
-    index_type: LIBRARY_PROVIDER_INDEX_TYPE,
-    timestamp: u32,
-    size_of_image: u32,
-    resolved: *mut *mut u16,
-) -> HRESULT {
+unsafe extern "system" fn ProvideWindowsLibrary(_this: *mut c_void, file_name: *mut u16, runtime_module: *mut u16, index_type: LIBRARY_PROVIDER_INDEX_TYPE, timestamp: u32, size_of_image: u32, resolved: *mut *mut u16) -> HRESULT {
     let (file_name, runtime_module) = (crate::win32::from_wide_ptr(file_name), crate::win32::from_wide_ptr(runtime_module));
     // Identity: 求められているのは、そのファイル自身の版。Runtime: 版はランタイムのもので、ファイルの版では確かめられない。
     let wanted = (index_type == Identity).then_some((timestamp, size_of_image));
@@ -82,11 +73,7 @@ unsafe extern "system" fn ProvideUnixLibrary(_this: *mut c_void, _file_name: *mu
     E_FAIL
 }
 
-static VTBL: ICLRDebuggingLibraryProvider3Vtbl = ICLRDebuggingLibraryProvider3Vtbl {
-    base: IUnknownVtbl { QueryInterface: query_interface, AddRef: add_ref, Release: release },
-    ProvideWindowsLibrary,
-    ProvideUnixLibrary,
-};
+static VTBL: ICLRDebuggingLibraryProvider3Vtbl = ICLRDebuggingLibraryProvider3Vtbl { base: IUnknownVtbl { QueryInterface: query_interface, AddRef: add_ref, Release: release }, ProvideWindowsLibrary, ProvideUnixLibrary };
 
 /// `file_name` を探す順: ランタイムのモジュールの隣、エンジンと同じビット数のインストールされた共有ランタイム、
 /// NuGet のランタイムパック。`wanted` があれば、その版（TimeDateStamp と SizeOfImage）のものだけ。

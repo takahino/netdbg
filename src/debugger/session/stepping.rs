@@ -520,9 +520,6 @@ pub(super) fn runtime_async_awaits(il: &[u8], metadata: &crate::debugger::metada
     crate::debugger::il::find_calls(il, 0, il.len() as u32)
         .into_iter()
         .filter(|(_, token)| metadata.call_name(*token) == "AsyncHelpers.Await")
-        .map(|(offset, _)| crate::debugger::pdb::Await {
-            yield_offset: offset,
-            resume_offset: crate::debugger::il::decode(il, offset).map(|instruction| instruction.end()).unwrap_or(offset.saturating_add(5)),
-        })
+        .map(|(offset, _)| crate::debugger::pdb::Await { yield_offset: offset, resume_offset: crate::debugger::il::decode(il, offset).map(|instruction| instruction.end()).unwrap_or(offset.saturating_add(5)) })
         .collect()
 }

@@ -5,12 +5,13 @@
 //                              [--target net10=<exe>] [--target net48=<exe>] [--out target/bench/result.json] [--log <dir>]
 // --log: netdbg writes its log (time, function evaluations per request) to <dir>/<engine>-<target>-<n>.log.
 //
-// netcoredbg needs, for a .NET Framework target, NETCOREDBG_DESKTOP_CLR=1 and NETCOREDBG_HOST_CORECLR (an x86 coreclr.dll);
-// the script sets them for an engine named netcoredbg.exe (as the extension did). Each scenario runs in a fresh session,
-// `--runs` times; the median is reported. Times are wall-clock milliseconds as the client sees them.
+// netcoredbg needs, for a .NET Framework target, NETCOREDBG_DESKTOP_CLR=1 and NETCOREDBG_HOST_CORECLR (a coreclr.dll of
+// the engine's bitness); the script sets them for an engine named netcoredbg.exe. Each scenario runs in a fresh session.
+// Engines take turns within a run (the first engine rotates) so a warm cache does not stay with one of them.
+// The median is reported, with the min and max of the runs. Times are wall-clock milliseconds as the client sees them.
 
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -53,9 +54,18 @@ function markerLine(marker) {
     return index + 1;
 }
 
-/** The newest x86 coreclr.dll (what the extension handed netcoredbg for .NET Framework targets). */
-function x86CoreClr() {
-    const shared = join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'dotnet', 'shared', 'Microsoft.NETCore.App');
+/** PE machine of an exe: 0x14c is x86, 0x8664 is x64. */
+function peMachine(path) {
+    const file = readFileSync(path);
+    return file.readUInt16LE(file.readUInt32LE(0x3c) + 4);
+}
+
+/** The newest coreclr.dll of the engine's bitness (netcoredbg hosts its managed part in one). */
+function hostCoreClr(exe) {
+    const programFiles = peMachine(exe) === 0x14c
+        ? (process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)')
+        : (process.env.ProgramFiles ?? 'C:\\Program Files');
+    const shared = join(programFiles, 'dotnet', 'shared', 'Microsoft.NETCore.App');
     const versions = existsSync(shared) ? readdirSync(shared).filter((v) => existsSync(join(shared, v, 'coreclr.dll'))) : [];
     versions.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
     return versions.length ? join(shared, versions[0], 'coreclr.dll') : undefined;
@@ -67,7 +77,7 @@ class Dap {
     constructor(exe, framework, logName) {
         const env = { ...process.env };
         if (/netcoredbg\.exe$/i.test(exe)) {
-            const host = x86CoreClr();
+            const host = hostCoreClr(exe);
             if (host) {
                 env.NETCOREDBG_HOST_CORECLR = host;
             }
@@ -79,7 +89,11 @@ class Dap {
         if (logName && /netdbg\.exe$/i.test(exe)) {
             args.push(`--log=${logName}-${++logCount}.log`);
         }
-        this.process = spawn(exe, args, { cwd: dirname(exe), env, stdio: ['pipe', 'pipe', 'ignore'] });
+        this.process = spawn(exe, args, { cwd: dirname(exe), env, stdio: ['pipe', 'pipe', 'pipe'] });
+        this.stderr = '';
+        this.process.stderr.on('data', (chunk) => {
+            this.stderr = (this.stderr + chunk.toString('utf8')).slice(-4000);
+        });
         this.seq = 1;
         this.buffer = Buffer.alloc(0);
         this.pending = new Map();
@@ -160,30 +174,42 @@ class Dap {
 }
 
 const now = () => performance.now();
-const median = (values) => {
-    const sorted = [...values].sort((a, b) => a - b);
+const round1 = (n) => Math.round(n * 10) / 10;
+
+/** Median, min and max of one scenario's runs. `null` when an engine could not produce a number. */
+function summarize(values) {
+    const nums = values.filter((v) => typeof v === 'number');
+    if (!nums.length) {
+        return null;
+    }
+    const sorted = [...nums].sort((a, b) => a - b);
     const middle = Math.floor(sorted.length / 2);
-    return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-};
+    const median = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    return { median: round1(median), min: round1(sorted[0]), max: round1(sorted[sorted.length - 1]), samples: nums.map(round1) };
+}
 
 /** Starts a session stopped at `breakpoints` (lines, optional conditions); returns the session, its thread and the time to the stop. */
 async function startStopped(engine, target, breakpoints) {
     const dap = new Dap(engine.path, target.label === 'net48', options.log && join(options.log, `${engine.label}-${target.label}`));
     const started = now();
     await dap.request('initialize', { adapterID: 'coreclr', linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path', supportsVariableType: true });
+    let sentConfigurationDone = started;
     for (const [command, args] of [
         ['launch', { program: target.path, args: [], cwd: dirname(target.path), stopAtEntry: false, justMyCode: true }],
         ['setBreakpoints', { source: { path: source }, breakpoints }],
         ['configurationDone', {}],
     ]) {
+        if (command === 'configurationDone') {
+            sentConfigurationDone = now();
+        }
         const response = await dap.request(command, args);
         if (!response.success) {
             await dap.close();
-            throw new Error(`${engine.label} ${target.label}: ${command} failed: ${response.message}`);
+            throw new Error(`${engine.label} ${target.label}: ${command} failed: ${response.message}${dap.stderr ? `\n${dap.stderr}` : ''}`);
         }
     }
     const stop = await dap.event('stopped');
-    return { dap, threadId: stop.body.threadId, elapsed: now() - started };
+    return { dap, threadId: stop.body.threadId, elapsed: now() - started, configuredToStop: now() - sentConfigurationDone };
 }
 
 async function time(repeat, action) {
@@ -197,8 +223,9 @@ async function time(repeat, action) {
 /** One session at @values: start, the inspection requests, the expressions, the end. Returns ms per scenario. */
 async function inspectSession(engine, target, repeat) {
     const result = {};
-    const { dap, threadId, elapsed } = await startStopped(engine, target, [{ line: markerLine('values') }]);
+    const { dap, threadId, elapsed, configuredToStop } = await startStopped(engine, target, [{ line: markerLine('values') }]);
     result['start → first stop'] = elapsed;
+    result['configurationDone → stopped'] = configuredToStop;
     try {
         const frames = (await dap.request('stackTrace', { threadId, startFrame: 0, levels: 20 })).body.stackFrames;
         const frameId = frames[0].id;
@@ -260,37 +287,58 @@ async function conditionSession(engine, target) {
 
 const options = parseArgs();
 
+async function oneRun(engine, target) {
+    return { ...(await inspectSession(engine, target, options.repeat)), ...(await stepSession(engine, target)), ...(await conditionSession(engine, target)) };
+}
+
 async function main() {
+    const engines = options.engines.map((engine) => {
+        const info = statSync(engine.path);
+        return { ...engine, bytes: info.size, mtime: info.mtime.toISOString() };
+    });
     const results = {};
+    const write = () => {
+        mkdirSync(dirname(options.out), { recursive: true });
+        writeFileSync(options.out, JSON.stringify({
+            date: new Date().toISOString(),
+            runs: options.runs,
+            repeat: options.repeat,
+            note: 'Times are wall-clock ms at the DAP client. median/min/max are across runs. Engines rotate within a run. ratio is the first engine divided by the second.',
+            engines,
+            results,
+        }, null, 2));
+    };
     for (const target of options.targets) {
-        for (const engine of options.engines) {
+        for (const engine of engines) {
             // One session first that is not counted: the engine's and the program's files come into the disk cache.
+            process.stderr.write(`warmup ${target.label} ${engine.label}\n`);
             await inspectSession(engine, target, 1);
-            const runs = [];
-            for (let run = 0; run < options.runs; run++) {
-                const merged = { ...(await inspectSession(engine, target, options.repeat)), ...(await stepSession(engine, target)), ...(await conditionSession(engine, target)) };
-                runs.push(merged);
+        }
+        const runs = Object.fromEntries(engines.map((engine) => [engine.label, []]));
+        for (let run = 0; run < options.runs; run++) {
+            const turn = run % engines.length;
+            const order = engines.slice(turn).concat(engines.slice(0, turn));
+            for (const engine of order) {
+                runs[engine.label].push(await oneRun(engine, target));
                 process.stderr.write(`${target.label} ${engine.label} run ${run + 1}/${options.runs}\n`);
             }
-            const keys = Object.keys(runs[0]);
-            results[target.label] ??= {};
-            results[target.label][engine.label] = Object.fromEntries(keys.map((k) => {
-                const values = runs.map((r) => r[k]).filter((v) => typeof v === 'number');
-                return [k, values.length ? Math.round(median(values) * 10) / 10 : null];
-            }));
         }
+        const keys = Object.keys(runs[engines[0].label][0]);
+        results[target.label] ??= {};
+        for (const engine of engines) {
+            results[target.label][engine.label] = Object.fromEntries(keys.map((k) => [k, summarize(runs[engine.label].map((r) => r[k]))]));
+        }
+        write();
     }
-    mkdirSync(dirname(options.out), { recursive: true });
-    writeFileSync(options.out, JSON.stringify({ date: new Date().toISOString(), runs: options.runs, repeat: options.repeat, results }, null, 2));
     for (const [target, byEngine] of Object.entries(results)) {
-        const engines = Object.keys(byEngine);
+        const labels = Object.keys(byEngine);
         console.log(`\n## ${target}\n`);
-        console.log(`| scenario | ${engines.join(' | ')} | ratio (${engines[0]} / ${engines[1] ?? engines[0]}) |`);
-        console.log(`|---|${engines.map(() => '---:').join('|')}|---:|`);
-        for (const key of Object.keys(byEngine[engines[0]])) {
-            const values = engines.map((e) => byEngine[e][key]);
-            const ratio = values.length > 1 && values[0] != null && values[1] ? (values[0] / values[1]).toFixed(2) : '';
-            console.log(`| ${key} | ${values.map((v) => (v == null ? 'n/a' : v)).join(' | ')} | ${ratio} |`);
+        console.log(`| scenario | ${labels.map((l) => `${l} median (min–max)`).join(' | ')} | ratio (${labels[0]} / ${labels[1] ?? labels[0]}) |`);
+        console.log(`|---|${labels.map(() => '---:').join('|')}|---:|`);
+        for (const key of Object.keys(byEngine[labels[0]])) {
+            const cells = labels.map((l) => byEngine[l][key]);
+            const ratio = cells.length > 1 && cells[0] && cells[1] ? (cells[0].median / cells[1].median).toFixed(2) : '';
+            console.log(`| ${key} | ${cells.map((v) => (v ? `${v.median} (${v.min}–${v.max})` : 'n/a')).join(' | ')} | ${ratio} |`);
         }
     }
 }

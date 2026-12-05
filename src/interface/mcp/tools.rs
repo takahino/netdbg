@@ -16,14 +16,14 @@
 
 pub(super) mod breakpoints;
 pub(super) mod coverage;
-pub(super) mod diff;
-pub(super) mod report;
 pub(super) mod decompile;
+pub(super) mod diff;
 pub(super) mod enc;
 pub(super) mod inspect;
 pub(super) mod monitor;
 pub(super) mod output;
 pub(super) mod records;
+pub(super) mod report;
 pub(super) mod session;
 pub(super) mod ui;
 
@@ -174,9 +174,7 @@ impl Context<'_> {
             Err(e) => return Ok(Err(e)),
         };
         let index = arguments.get("frameIndex").and_then(Value::as_u64).unwrap_or(0);
-        Ok(self.request("stackTrace", json!({ "threadId": thread, "startFrame": index, "levels": 1 }))?.and_then(|trace| {
-            trace.pointer("/stackFrames/0/id").and_then(Value::as_i64).ok_or_else(|| tr!("There is no frame {index}.", index = index))
-        }))
+        Ok(self.request("stackTrace", json!({ "threadId": thread, "startFrame": index, "levels": 1 }))?.and_then(|trace| trace.pointer("/stackFrames/0/id").and_then(Value::as_i64).ok_or_else(|| tr!("There is no frame {index}.", index = index))))
     }
 
     /// いまの状態。止まっていれば、止まった場所（いちばん上のフレーム）も。

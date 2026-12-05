@@ -40,9 +40,19 @@ $result = Get-Content $Out -Raw -Encoding UTF8 | ConvertFrom-Json
 foreach ($target in $result.results.PSObject.Properties) {
     "`n## $($target.Name)`n"
     $engines = @($target.Value.PSObject.Properties.Name)
-    "| scenario | $($engines -join ' | ') |"
-    "|---|$(($engines | ForEach-Object { '---:' }) -join '|')|"
+    "| scenario | $($engines -join ' | ') | ratio |"
+    "|---|$(($engines | ForEach-Object { '---:' }) -join '|')|---:|"
     foreach ($key in $target.Value.($engines[0]).PSObject.Properties.Name) {
-        "| $key | $(($engines | ForEach-Object { $v = $target.Value.$_.$key; if ($null -eq $v) { 'n/a' } else { $v } }) -join ' | ') |"
+        $cells = foreach ($engine in $engines) {
+            $v = $target.Value.$engine.$key
+            if ($null -eq $v) { 'n/a' }
+            elseif ($null -ne $v.median) { '{0} ({1}-{2})' -f $v.median, $v.min, $v.max }
+            else { $v }
+        }
+        $ratio = ''
+        $a = $target.Value.($engines[0]).$key
+        $b = if ($engines.Count -gt 1) { $target.Value.($engines[1]).$key } else { $null }
+        if ($null -ne $a.median -and $null -ne $b.median -and $b.median -ne 0) { $ratio = '{0:N2}' -f ($a.median / $b.median) }
+        "| $key | $($cells -join ' | ') | $ratio |"
     }
 }

@@ -116,12 +116,7 @@ impl Session {
 
     /// `netdbg.transactions`: 開いているトランザクション（経過時間、始めた呼び出し元、中の SQL の番号）。
     pub fn open_transactions(&self) -> Result<Value, String> {
-        let open: Vec<Value> = self
-            .transactions
-            .open
-            .iter()
-            .map(|t| json!({ "transactionId": t.id, "threadId": t.thread, "elapsedMs": t.started.elapsed().as_millis() as u64, "caller": t.caller, "statements": t.statements }))
-            .collect();
+        let open: Vec<Value> = self.transactions.open.iter().map(|t| json!({ "transactionId": t.id, "threadId": t.thread, "elapsedMs": t.started.elapsed().as_millis() as u64, "caller": t.caller, "statements": t.statements })).collect();
         Ok(json!({ "open": open }))
     }
 

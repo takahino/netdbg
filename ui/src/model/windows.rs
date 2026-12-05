@@ -61,12 +61,7 @@ pub struct Tree {
 }
 
 pub fn parse(body: &Value) -> Tree {
-    let windows = body["windows"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|w| Window { id: w["id"].as_u64().unwrap_or(0), title: w["title"].as_str().unwrap_or("").to_string(), rect: rect(&w["rect"]) })
-        .collect();
+    let windows = body["windows"].as_array().into_iter().flatten().map(|w| Window { id: w["id"].as_u64().unwrap_or(0), title: w["title"].as_str().unwrap_or("").to_string(), rect: rect(&w["rect"]) }).collect();
     let text = |v: &Value| v.as_str().map(String::from);
     let elements = body["elements"]
         .as_array()

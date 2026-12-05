@@ -314,10 +314,7 @@ unsafe fn field_bits(value: &ComPtr<ICorDebugValue>, modules: &dyn Modules, name
 unsafe fn read_decimal(value: &ComPtr<ICorDebugValue>, modules: &dyn Modules) -> Option<String> {
     let (flags, mantissa) = match field_bits(value, modules, "_flags") {
         Some(flags) => (flags, (field_bits(value, modules, "_hi32")? as u128) << 64 | field_bits(value, modules, "_lo64")? as u128),
-        None => (
-            field_bits(value, modules, "flags")?,
-            (field_bits(value, modules, "hi")? as u128) << 64 | (field_bits(value, modules, "mid")? as u128) << 32 | field_bits(value, modules, "lo")? as u128,
-        ),
+        None => (field_bits(value, modules, "flags")?, (field_bits(value, modules, "hi")? as u128) << 64 | (field_bits(value, modules, "mid")? as u128) << 32 | field_bits(value, modules, "lo")? as u128),
     };
     Some(format_decimal(mantissa, (flags >> 16 & 0xFF) as usize, flags & 0x8000_0000 != 0))
 }
@@ -332,7 +329,11 @@ fn format_decimal(mantissa: u128, scale: usize, negative: bool) -> String {
         }
         digits.insert(digits.len() - scale, '.');
     }
-    if negative { format!("-{digits}") } else { digits }
+    if negative {
+        format!("-{digits}")
+    } else {
+        digits
+    }
 }
 
 /// 列挙型の値を、名前で書く。ちょうどの名前が無ければ、ビットの組み合わせを `A | B` と書く。それもできなければ数。
@@ -487,13 +488,23 @@ pub unsafe fn describe(value: &ComPtr<ICorDebugValue>, modules: &dyn Modules) ->
 }
 
 pub enum Member {
-    Value { name: String, value: ComPtr<ICorDebugValue> },
+    Value {
+        name: String,
+        value: ComPtr<ICorDebugValue>,
+    },
     /// 静的メンバーをまとめた節。開くと `static_members` の中身になる。
     Statics(ComPtr<ICorDebugType>),
     /// 値の代わりに、読めなかった理由を見せるメンバー（時間切れになったプロパティなど）。
-    Note { name: String, text: String },
+    Note {
+        name: String,
+        text: String,
+    },
     /// まだ getter を実行していないプロパティ（暗黙の評価をしない設定のとき）。`this` は、静的プロパティなら `None`。
-    Lazy { name: String, getter: Callable, this: Option<ComPtr<ICorDebugValue>> },
+    Lazy {
+        name: String,
+        getter: Callable,
+        this: Option<ComPtr<ICorDebugValue>>,
+    },
 }
 
 impl Member {
